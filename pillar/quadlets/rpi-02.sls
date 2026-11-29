@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 # vim: ft=yaml
 #
-# Quadlets on rpi-02: Unbound, netboot.xyz and Grafana on the shared macvlan
-# network. Pi-hole is defined but disabled.
+# Quadlets on rpi-02: Unbound, netboot.xyz, Grafana and the Ansible control
+# node on the shared macvlan network. Pi-hole is defined but disabled.
 # Schema: salt/quadlets/README.md
 # Addresses: pillar/ipam.yaml
 {%- from 'ipam.jinja' import ip, mac %}
@@ -27,7 +27,8 @@
 {%- set grafana_version = '13.1.0-25957875840' %}
 {#- renovate: depName=docker.io/library/haproxy #}
 {%- set haproxy_version = '3.4.8' %}
-{#- renovate: depName= #}
+{#- ansible-controller: pin a version tag you have validated #}
+{#- renovate: depName=hub.klessen.cloud/glotzerhotze/ansible-controller #}
 {%- set ansible_controller_version = '2.22.0-1' %}
 
 ---
@@ -105,16 +106,20 @@ quadlets:
               - 443:443/tcp
     #}
 
+    # -> /etc/containers/systemd/ansible-controller/{ansible-controller.container,
+    #      ansible-controller-{repo,ssh}.volume}
+    #    ansible-controller.service, container "ansible-controller". It
+    #    reaches rpi-02 itself on the macvlan shim (route2 in
+    #    pillar/nm_connections/rpi-02.sls), the other hosts on mgmt.
     ansible-controller:
       description: Ansible control node
-      ip: {{ ip('hosts:rpi-01:apps:ansible-controller:ipv4') }}
-      ip6: {{ ip('hosts:rpi-01:apps:ansible-controller:ipv6') }}
-      mac: {{ mac('hosts:rpi-01:apps:ansible-controller:mac') }}
-      # A run must not restart the container it runs in. Changes to this app
-      # (a new image tag, say) are written and take effect at the next
-      # restart, by hand when no run is going on:
-      #   ssh root@192.168.23.65 systemctl restart ansible-controller
-      restart_on_change: false
+      ip: {{ ip('hosts:rpi-02:apps:ansible-controller:ipv4') }}
+      ip6: {{ ip('hosts:rpi-02:apps:ansible-controller:ipv6') }}
+      mac: "{{ mac('hosts:rpi-02:apps:ansible-controller:mac') }}"
+      # The quadlets formula restarts a container whenever its unit changes
+      # (a new image tag, say); it has no option to defer that. An Ansible
+      # run in progress inside this container would be cut off, so change
+      # this app only when no run is going on.
       # podman volumes ansible-controller-repo (the repo, /srv/ansible) and
       # ansible-controller-ssh (known_hosts), owned by the image's user
       volumes:
@@ -132,11 +137,15 @@ quadlets:
             TZ: Europe/Berlin
             # The host this container runs on; reached on its shim address
             # (inventory/group_vars/all/connection.yml)
-            ANSIBLE_CONTROLLER_HOST: rpi-01
+            ANSIBLE_CONTROLLER_HOST: rpi-02
             # SSH key for root on all hosts, loaded into ssh-agent at start
             # (control-node/entrypoint.sh). Its public key goes into
             # /root/.ssh/authorized_keys on every host (MIGRATION.md).
-            ANSIBLE_SSH_KEY_REF: {{ salt['onepassword.read']('op://infra/ansible-controller/private key') }}
+            # This is the 1Password reference itself, not the key: the
+            # entrypoint runs `op read "$ANSIBLE_SSH_KEY_REF"` with the
+            # container's own token (ansible-op-token below), so the key never
+            # lands in the unit file. Do not resolve it with onepassword.read.
+            ANSIBLE_SSH_KEY_REF: 'op://infra/ansible-controller/private-key?ssh-format=openssh'
           volumes:
             - volume: repo
               target: /srv/ansible
