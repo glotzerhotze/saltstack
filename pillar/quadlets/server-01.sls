@@ -22,7 +22,7 @@
 {#- renovate: depName=ghcr.io/paperless-ngx/paperless-ngx #}
 {%- set paperless_version = '3.5.1' %}
 {#- renovate: depName=docker.io/library/redis #}
-{%- set paperless_redis_version = '8.10.3' %}
+{%- set paperless_redis_version = '8.12.0' %}
 {#- Stay on 8.x (renovate.json only allows <9) #}
 {#- renovate: depName=docker.io/gotenberg/gotenberg #}
 {%- set paperless_gotenberg_version = '8.40.0' %}
