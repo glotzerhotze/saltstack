@@ -29,7 +29,7 @@
 {#- Stay on 3.x (renovate.json only allows <4): the start command below
     needs the 3.x image layout #}
 {#- renovate: depName=docker.io/apache/tika #}
-{%- set paperless_tika_version = '3.3.3.1-full' %}
+{%- set paperless_tika_version = '3.4.0.0-full' %}
 {#- The 3.x images hold a single jar named after the Tika version, which is
     the tag without the image build number and suffix (3.3.3.0-full ->
     /tika-server-standard-3.3.3.jar). 4.x images use /opt/tika-server/
