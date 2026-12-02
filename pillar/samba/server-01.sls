@@ -112,3 +112,10 @@ samba:
         #     | openssl dgst -md4 -provider default -provider legacy \
         #     | awk '{print toupper($NF)}'
         nt: {{ salt['onepassword.read']('op://infra/samba-linux-server/password') | yaml_squote }}
+    tk:
+      password:
+        # NT hash of the SMB password, not the plaintext. Generate with:
+        #   printf '%s' 'YourPassword' | iconv -t UTF-16LE \
+        #     | openssl dgst -md4 -provider default -provider legacy \
+        #     | awk '{print toupper($NF)}'
+        nt: {{ salt['onepassword.read']('op://infra/samba-linux-server/password') | yaml_squote }}

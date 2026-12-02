@@ -64,7 +64,6 @@ telegraf:
         use_sudo: true
       socketstat: true
       systemd_units:
-        unittype: "service,timer"
         scope: system
         collect_disabled_units: false
         details: true

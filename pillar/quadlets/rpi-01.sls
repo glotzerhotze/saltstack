@@ -13,7 +13,7 @@
     raise a version here to upgrade. #}
 {#- Salt master: pin a version tag you have validated #}
 {#- renovate: depName=hub.klessen.cloud/glotzerhotze/docker-salt-master #}
-{%- set salt_master_version = '3008.5-gui' %}
+{%- set salt_master_version = '3008.6-gui' %}
 {#- renovate: depName=docker.io/pihole/pihole #}
 {%- set pihole_version = '2026.11.0' %}
 {#- renovate: depName=docker.io/klutchell/unbound #}
