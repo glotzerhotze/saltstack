@@ -64,6 +64,9 @@ telegraf:
         use_sudo: true
       socketstat: true
       systemd_units:
+        # The formula's own systemd_units.conf only writes timeout, unittype
+        # and pattern; this one writes all options below.
+        template: telegraf/files/local/input/systemd_units.conf
         scope: system
         collect_disabled_units: false
         details: true
