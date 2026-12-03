@@ -266,7 +266,8 @@ quadlets:
           # with TFTP 69/udp, web UI 3000/tcp, assets 80/tcp.
 
     # -> /etc/containers/systemd/grafana/{grafana.pod, grafana.container,
-    #      grafana-haproxy.container, grafana-{data,haproxy}.volume}
+    #      grafana-haproxy.container,
+    #      grafana-{data,haproxy,provisioning,dashboards}.volume}
     #    pod "grafana" (grafana-pod.service), containers grafana
     #    (grafana.service) and grafana-haproxy. haproxy terminates TLS on 443
     #    (80 redirects to https) and forwards to grafana on 127.0.0.1:3000 in
@@ -281,7 +282,8 @@ quadlets:
       # grafana itself only listens on 127.0.0.1:3000.
       #Pod:
       #  PublishPort: '3000:3000/tcp'
-      # podman volumes grafana-data / grafana-haproxy, on the host under
+      # podman volumes grafana-data / grafana-haproxy / grafana-provisioning /
+      # grafana-dashboards, on the host under
       # /var/lib/containers/storage/volumes/grafana-*/_data
       volumes:
         data:
@@ -296,6 +298,18 @@ quadlets:
         haproxy:
           Volume:
             Driver: local
+            Label: app=grafana
+        # Dashboard provisioning. provisioning holds the dashboard provider
+        # (dashboards.yaml, written by write_environment), which makes
+        # grafana load every *.json in the dashboards volume. Put a dashboard
+        # JSON into grafana-dashboards/_data on the host and grafana picks it
+        # up within 30 s; a subdirectory becomes a folder in grafana. Both
+        # are owned by root and mounted read-only.
+        provisioning:
+          Volume:
+            Label: app=grafana
+        dashboards:
+          Volume:
             Label: app=grafana
       # podman secret "grafana", created on the host by the formula
       secrets:
@@ -319,6 +333,15 @@ quadlets:
           volumes:
             - volume: data
               target: /var/lib/grafana
+            # only the dashboards subdirectory, so the image's empty
+            # datasources/, plugins/, alerting/ directories stay in place
+            - volume: provisioning
+              target: /etc/grafana/provisioning/dashboards
+              options: ro
+            # the dashboard JSON files, path in dashboards.yaml
+            - volume: dashboards
+              target: /etc/grafana/dashboards
+              options: ro
           Container:
             AddCapability: [CAP_NET_BIND_SERVICE, CAP_NET_RAW]
             # the app secret above as the file /run/secrets/admin_password

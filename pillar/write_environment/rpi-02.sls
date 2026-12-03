@@ -78,3 +78,37 @@ write_environment:
       backend grafana
           # GF_SERVER_HTTP_ADDR=127.0.0.1 in the same pod
           server grafana 127.0.0.1:3000
+
+  # Dashboard provider for grafana (pillar/quadlets/rpi-02.sls): grafana loads
+  # every *.json below the grafana-dashboards volume, on the host
+  # /var/lib/containers/storage/volumes/grafana-dashboards/_data. New and
+  # changed files show up within updateIntervalSeconds.
+  grafana-dashboard-provider:
+    enabled: true
+    path: /var/lib/containers/storage/volumes/grafana-provisioning/_data/dashboards.yaml
+    createpath: true
+    owner: root
+    group: root
+    dir_mode: '0755'
+    file_mode: '0644'
+    config: |
+      # Mounted into the container at
+      # /etc/grafana/provisioning/dashboards/dashboards.yaml. Read at start:
+      # a change here needs `systemctl restart grafana.service`.
+      apiVersion: 1
+
+      providers:
+        - name: files
+          type: file
+          # a deleted JSON file deletes its dashboard
+          disableDeletion: false
+          # the files are the source of truth; in the UI a provisioned
+          # dashboard can only be saved as a copy
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            # the grafana-dashboards volume
+            path: /etc/grafana/dashboards
+            # a subdirectory becomes a folder of the same name, files at the
+            # top level go to the root
+            foldersFromFilesStructure: true

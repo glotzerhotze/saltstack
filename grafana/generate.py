@@ -20,7 +20,11 @@ All dashboards query InfluxDB 2 with Flux:
 Some dashboards add their own filters (disk devices, interfaces, containers,
 units, socket protocols); they default to "All".
 
-Import in Grafana: Dashboards > New > Import > upload the JSON file.
+Provisioned on rpi-02: copy the JSON files into the volume grafana-dashboards
+(/var/lib/containers/storage/volumes/grafana-dashboards/_data/telegraf/, the
+subdirectory becomes the folder "telegraf"); see grafana-dashboard-provider in
+pillar/write_environment/rpi-02.sls. Elsewhere: Dashboards > New > Import >
+upload the JSON file.
 """
 
 import json
