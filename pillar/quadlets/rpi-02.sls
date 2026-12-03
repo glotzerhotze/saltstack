@@ -2,7 +2,8 @@
 # vim: ft=yaml
 #
 # Quadlets on rpi-02: Unbound, netboot.xyz, Grafana and the Ansible control
-# node on the shared macvlan network. Pi-hole is defined but disabled.
+# node on the shared macvlan network. Pi-hole and 1Password Connect are
+# defined but disabled.
 # Schema: salt/quadlets/README.md
 # Addresses: pillar/ipam.yaml
 {%- from 'ipam.jinja' import ip, mac %}
@@ -30,6 +31,10 @@
 {#- ansible-controller: pin a version tag you have validated #}
 {#- renovate: depName=hub.klessen.cloud/glotzerhotze/ansible-controller #}
 {%- set ansible_controller_version = '2.22.0-1' %}
+{#- op-connect is disabled below. connect-sync uses the same tag as
+    connect-api; 1Password releases both together. #}
+{#- renovate: depName=docker.io/1password/connect-api #}
+{%- set op_connect_version = '1.8.4' %}
 
 ---
 quadlets:
@@ -362,3 +367,73 @@ quadlets:
             - volume: haproxy
               target: /usr/local/etc/haproxy
               options: [ro, Z]
+
+    # -> /etc/containers/systemd/op-connect/{op-connect.pod,
+    #      op-connect-api.container, op-connect-sync.container,
+    #      op-connect-data.volume}
+    #    pod "op-connect" (op-connect-pod.service), containers
+    #    op-connect-api (op-connect-api.service) and op-connect-sync. sync
+    #    keeps a local copy of the vaults the Connect server may read in the
+    #    data volume, api serves it as plain http on port 8080 of the pod's
+    #    address. Clients authenticate with an access token of the server.
+    # op-connect is disabled, in a Jinja comment for the same reason as
+    # pihole. To enable it:
+    #   1. Create a Connect server in 1Password with access to the vaults it
+    #      should serve, and keep its 1password-credentials.json in
+    #      1Password.
+    #   2. Put that file's reference into secrets below; the one there is a
+    #      proposal, not an existing item. A reference that does not exist
+    #      fails the whole pillar of rpi-02.
+    #   3. Delete the two Jinja comment marker lines around the app.
+    {#- op-connect disabled
+    op-connect:
+      description: 1Password Connect
+      ip: {{ ip('hosts:rpi-02:apps:op-connect:ipv4') }}
+      ip6: {{ ip('hosts:rpi-02:apps:op-connect:ipv6') }}
+      mac: "{{ mac('hosts:rpi-02:apps:op-connect:mac') }}"
+      # podman volume op-connect-data, shared by both containers. Both run
+      # as opuser (999:999), whose data directory in the images is 0700.
+      volumes:
+        data:
+          Volume:
+            User: 999
+            Group: 999
+            Label: app=op-connect
+      # podman secret "op-connect-credentials", created on the host by the
+      # formula: the server's 1password-credentials.json
+      secrets:
+        op-connect-credentials: {{ salt['onepassword.read']('op://infra/op-connect/1password-credentials.json') | yaml_dquote }}   # keep quoted
+      # Settings as in 1Password's Helm chart, which also runs both
+      # containers in one pod. They share the network namespace, so sync
+      # moves its http port off 8080 and the two talk over a bus on
+      # localhost with crossed ports instead of finding each other by
+      # broadcast.
+      containers:
+        api:
+          description: 1Password Connect API
+          image: docker.io/1password/connect-api:{{ op_connect_version }}
+          environment:
+            OP_SESSION: /home/opuser/.op/1password-credentials.json
+            OP_HTTP_PORT: '8080'
+            OP_BUS_PORT: '11220'
+            OP_BUS_PEERS: localhost:11221
+          volumes:
+            - volume: data
+              target: /home/opuser/.op/data
+          Container:
+            # the app secret above as the file OP_SESSION points to
+            Secret: op-connect-credentials,type=mount,target=/home/opuser/.op/1password-credentials.json,uid=999,gid=999,mode=0400
+        sync:
+          description: 1Password Connect sync
+          image: docker.io/1password/connect-sync:{{ op_connect_version }}
+          environment:
+            OP_SESSION: /home/opuser/.op/1password-credentials.json
+            OP_HTTP_PORT: '8081'
+            OP_BUS_PORT: '11221'
+            OP_BUS_PEERS: localhost:11220
+          volumes:
+            - volume: data
+              target: /home/opuser/.op/data
+          Container:
+            Secret: op-connect-credentials,type=mount,target=/home/opuser/.op/1password-credentials.json,uid=999,gid=999,mode=0400
+    #}
