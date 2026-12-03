@@ -112,3 +112,51 @@ write_environment:
             # a subdirectory becomes a folder of the same name, files at the
             # top level go to the root
             foldersFromFilesStructure: true
+
+  # haproxy in the netbox pod (pillar/quadlets/rpi-02.sls), like grafana's
+  # above: TLS on 443, plain http on 80 redirects to https. The certificate
+  # netbox.pem and its key netbox.pem.key come from acme_sh. Off while netbox
+  # is disabled (enabled: false only removes a file that isn't there); set
+  # enabled: true when you enable the app.
+  netbox-haproxy:
+    enabled: false
+    path: /var/lib/containers/storage/volumes/netbox-haproxy/_data/haproxy.cfg
+    createpath: true
+    owner: root
+    group: root
+    dir_mode: '0755'
+    file_mode: '0644'
+    config: |
+      # Mounted into the container at /usr/local/etc/haproxy/haproxy.cfg
+
+      global
+          log stdout format raw local0
+          # started as root (User=root in the quadlet) to bind 80/443 and read
+          # the key, then switches to the image's unprivileged user
+          user haproxy
+          group haproxy
+
+      defaults
+          mode http
+          log global
+          option httplog
+          option forwardfor
+          timeout connect 5s
+          timeout http-request 10s
+          timeout client 5m
+          timeout server 5m
+
+      frontend http
+          # IPv4 and IPv6; only redirects, keeping host, path and query
+          bind [::]:80 v4v6
+          http-request redirect scheme https code 301
+
+      frontend https
+          # IPv4 and IPv6; the key is loaded from <crt>.key
+          bind [::]:443 v4v6 ssl crt /usr/local/etc/haproxy/netbox.pem alpn h2,http/1.1
+          http-request set-header X-Forwarded-Proto https
+          default_backend netbox
+
+      backend netbox
+          # granian, bound to 127.0.0.1 in the same pod (GRANIAN_EXTRA_ARGS)
+          server netbox 127.0.0.1:8080

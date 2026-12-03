@@ -10,6 +10,7 @@ mkdir -p /root/.ssh
 ## add your public ssh key to access the server
 cat << 'EOF' >> /root/.ssh/authorized_keys
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFoWv7STNMUVkQWz0Ns/Ixf2g3RIA5gZw426VAxmr+fr tk@homelab
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGwKkcBgOozPKBgoiqoKJN3FTKg9xDqdQgQUugjItWhM ansible-controller@rpi-02
 
 EOF
 

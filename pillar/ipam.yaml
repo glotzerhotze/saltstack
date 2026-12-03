@@ -81,6 +81,10 @@ hosts:
         ipv4: 192.168.23.109
         ipv6: 'fd42:ac1d:feed:1::6d'
         mac:  '02:ac:1d:fe:ed:6d'
+      netbox:                         # reserved, the app is commented out
+        ipv4: 192.168.23.110
+        ipv6: 'fd42:ac1d:feed:1::6e'
+        mac:  '02:ac:1d:fe:ed:6e'
 
   rpi-03:
     mgmt:   {ipv4: 192.168.23.67}

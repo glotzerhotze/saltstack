@@ -47,6 +47,7 @@
     },
     {
       "description": "Immich server, valkey and postgres follow the docker-compose.yml of an Immich release.",
+      "matchFileNames": ["pillar/quadlets/server-01.sls"],
       "matchPackageNames": ["ghcr.io/immich-app/**", "docker.io/valkey/valkey"],
       "groupName": "immich",
       "prBodyNotes": [
@@ -56,6 +57,12 @@
     {
       "description": "A new PostgreSQL major version needs a dump and restore of the Immich database.",
       "matchPackageNames": ["ghcr.io/immich-app/postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "A new PostgreSQL major version needs a dump and restore of the NetBox database.",
+      "matchPackageNames": ["docker.io/library/postgres"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     },

@@ -2,8 +2,8 @@
 # vim: ft=yaml
 #
 # Quadlets on rpi-02: Unbound, netboot.xyz, Grafana and the Ansible control
-# node on the shared macvlan network. Pi-hole and 1Password Connect are
-# defined but disabled.
+# node on the shared macvlan network. Pi-hole, 1Password Connect and NetBox
+# are defined but disabled.
 # Schema: salt/quadlets/README.md
 # Addresses: pillar/ipam.yaml
 {%- from 'ipam.jinja' import ip, mac %}
@@ -35,6 +35,18 @@
     connect-api; 1Password releases both together. #}
 {#- renovate: depName=docker.io/1password/connect-api #}
 {%- set op_connect_version = '1.8.4' %}
+{#- netbox is disabled below. Its pod follows the docker-compose.yml of
+    netbox-docker (release 5.1.2, postgres 18 and valkey 9.1); compare
+    postgres and valkey with the compose file of the matching netbox-docker
+    release when raising netbox_version:
+    https://github.com/netbox-community/netbox-docker/releases #}
+{#- renovate: depName=docker.io/netboxcommunity/netbox #}
+{%- set netbox_version = 'v4.7.6' %}
+{#- A new major version needs a dump and restore (renovate.json blocks it) #}
+{#- renovate: depName=docker.io/library/postgres #}
+{%- set netbox_postgres_version = '18.7-alpine' %}
+{#- renovate: depName=docker.io/valkey/valkey #}
+{%- set netbox_valkey_version = '9.1.4-alpine' %}
 
 ---
 quadlets:
@@ -436,4 +448,187 @@ quadlets:
               target: /home/opuser/.op/data
           Container:
             Secret: op-connect-credentials,type=mount,target=/home/opuser/.op/1password-credentials.json,uid=999,gid=999,mode=0400
+    #}
+
+    # -> /etc/containers/systemd/netbox/{netbox.pod, netbox.container,
+    #      netbox-{worker,database,redis,haproxy}.container,
+    #      netbox-{media,reports,scripts,postgres,redis,haproxy}.volume}
+    #    pod "netbox" (netbox-pod.service), containers netbox (netbox.service)
+    #    / -worker / -database / -redis / -haproxy. They share the pod's
+    #    network namespace, so NetBox reaches postgres and valkey on
+    #    127.0.0.1, and haproxy reaches NetBox on 127.0.0.1:8080. Only haproxy
+    #    (80/443) listens on the pod's address. Built from netbox-docker's
+    #    docker-compose.yml, see netbox_version at the top of this file.
+    # netbox is disabled, in a Jinja comment for the same reason as pihole.
+    # Its certificate (pillar/acme_sh/rpi-02.sls) and haproxy.cfg
+    # (pillar/write_environment/rpi-02.sls) are switched off as well. To
+    # enable it:
+    #   1. Create the item "netbox" in the infra vault with the fields
+    #      db_password, secret_key and api_token_pepper; secret_key and
+    #      api_token_pepper need at least 50 characters.
+    #   2. Delete the two Jinja comment marker lines around the app.
+    #   3. Set enabled: true on netbox-haproxy in write_environment, and
+    #      delete absent: true from netbox.mgmt.gz.klessen.cloud in acme_sh.
+    #   4. Make netbox.mgmt.gz.klessen.cloud resolve to the pod's address,
+    #      as grafana's name does.
+    #   Then, after the first start, create the first user:
+    #     podman exec -it netbox /opt/netbox/netbox/manage.py createsuperuser
+    {#- netbox disabled
+    netbox:
+      description: NetBox
+      ip: {{ ip('hosts:rpi-02:apps:netbox:ipv4') }}
+      ip6: {{ ip('hosts:rpi-02:apps:netbox:ipv6') }}
+      mac: "{{ mac('hosts:rpi-02:apps:netbox:mac') }}"
+      # podman volumes netbox-media / -reports / -scripts (uploads, custom
+      # reports and scripts), netbox-postgres, netbox-redis (the task queue)
+      # and netbox-haproxy (haproxy.cfg from write_environment and the
+      # certificate from acme_sh, both written on the host and owned by
+      # root). The images set up their own ownership, as upstream.
+      volumes:
+        media:
+          Volume: &netbox_volume
+            Label: app=netbox
+        reports:
+          Volume: *netbox_volume
+        scripts:
+          Volume: *netbox_volume
+        postgres:
+          Volume: *netbox_volume
+        redis:
+          Volume: *netbox_volume
+        haproxy:
+          Volume: *netbox_volume
+      # podman secrets, created on the host by the formula. They are mounted
+      # as files in /run/secrets, under the names netbox-docker's
+      # configuration.py and the postgres image read.
+      # postgres sets the password only when it creates the database:
+      # changing db_password in 1Password later locks NetBox out until the
+      # role gets the same password (ALTER USER netbox PASSWORD '...'). A
+      # new secret_key logs everyone out, a new api_token_pepper invalidates
+      # every API token.
+      secrets:
+        netbox-db-password: {{ salt['onepassword.read']('op://infra/netbox/db_password') | yaml_dquote }}   # keep quoted
+        netbox-secret-key: {{ salt['onepassword.read']('op://infra/netbox/secret_key') | yaml_dquote }}   # keep quoted
+        netbox-api-token-pepper: {{ salt['onepassword.read']('op://infra/netbox/api_token_pepper') | yaml_dquote }}   # keep quoted
+      containers:
+        netbox:
+          description: NetBox
+          image: docker.io/netboxcommunity/netbox:{{ netbox_version }}
+          # as upstream: the image's netbox user, group root
+          user: netbox
+          group: root
+          environment: &netbox_environment
+            TIME_ZONE: Europe/Berlin
+            # postgres and valkey run in the same pod
+            DB_HOST: 127.0.0.1
+            DB_NAME: netbox
+            DB_USER: netbox
+            # One valkey: database 0 for the task queue, 1 for the cache.
+            # No password, it only listens on 127.0.0.1.
+            REDIS_HOST: 127.0.0.1
+            REDIS_DATABASE: '0'
+            REDIS_CACHE_HOST: 127.0.0.1
+            REDIS_CACHE_DATABASE: '1'
+            # The public name behind haproxy, which must match the
+            # certificate (pillar/acme_sh/rpi-02.sls); configuration.py adds
+            # localhost for the health check. haproxy terminates TLS, so
+            # Django sees http and needs the https origin for its CSRF check.
+            ALLOWED_HOSTS: netbox.mgmt.gz.klessen.cloud
+            CSRF_TRUSTED_ORIGINS: https://netbox.mgmt.gz.klessen.cloud
+            # No superuser from the environment; create it by hand (above).
+            SKIP_SUPERUSER: 'true'
+            # Only haproxy (same pod) talks to the web server; the LAN gets
+            # TLS on 443 and no plain HTTP port. launch-netbox.sh starts
+            # granian with --host "::" and appends GRANIAN_EXTRA_ARGS, and
+            # the last --host wins.
+            GRANIAN_EXTRA_ARGS: --host=127.0.0.1
+            # upstream starts 4 web workers; 2 keep the Pi's memory free
+            GRANIAN_WORKERS: '2'
+          Container:
+            Secret: &netbox_secrets
+              - netbox-db-password,type=mount,target=db_password
+              - netbox-secret-key,type=mount,target=secret_key
+              - netbox-api-token-pepper,type=mount,target=api_token_pepper_1
+            # Upstream's health check. Notify=healthy keeps netbox.service
+            # starting until it passes, so the worker below starts after the
+            # database migrations NetBox runs at start (compose's
+            # service_healthy).
+            HealthCmd: /opt/netbox/health.sh
+            HealthStartPeriod: 90s
+            HealthInterval: 15s
+            HealthTimeout: 3s
+            Notify: healthy
+          volumes: &netbox_mounts
+            - volume: media
+              target: /opt/netbox/netbox/media
+            - volume: reports
+              target: /opt/netbox/netbox/reports
+            - volume: scripts
+              target: /opt/netbox/netbox/scripts
+          Unit:
+            After: [netbox-database.service, netbox-redis.service]
+          Service:
+            # The entrypoint waits 30 s for postgres, then exits. Spaced
+            # restarts stay below systemd's start limit (5 starts in 10 s).
+            RestartSec: 10
+
+        # background jobs (scripts, reports, webhooks, housekeeping)
+        worker:
+          description: NetBox worker
+          image: docker.io/netboxcommunity/netbox:{{ netbox_version }}
+          user: netbox
+          group: root
+          command: /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py rqworker
+          environment: *netbox_environment
+          Container:
+            Secret: *netbox_secrets
+          volumes: *netbox_mounts
+          Unit:
+            After: netbox.service
+          Service:
+            RestartSec: 10
+
+        database:
+          description: NetBox PostgreSQL
+          image: docker.io/library/postgres:{{ netbox_postgres_version }}
+          # The image's CMD plus listen_addresses: only NetBox (same pod)
+          # connects, so port 5432 stays off the pod's address.
+          command: postgres -c listen_addresses=127.0.0.1
+          environment:
+            # First start only (initdb), like the password
+            POSTGRES_USER: netbox
+            POSTGRES_DB: netbox
+            POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+          Container:
+            Secret: netbox-db-password,type=mount,target=db_password
+          volumes:
+            # postgres 18 keeps its data in /var/lib/postgresql/18/docker
+            - volume: postgres
+              target: /var/lib/postgresql
+
+        redis:
+          description: NetBox Valkey
+          image: docker.io/valkey/valkey:{{ netbox_valkey_version }}
+          # Loopback only: the pod's macvlan address is reachable from the
+          # LAN. --appendonly keeps queued jobs across restarts, as upstream.
+          command: valkey-server --bind 127.0.0.1 --appendonly yes
+          volumes:
+            - volume: redis
+              target: /data
+
+        # TLS in front of the web UI and API: port 443 (IPv4 and IPv6) on the
+        # pod's address -> 127.0.0.1:8080; port 80 redirects to https.
+        # haproxy.cfg and the certificate are in the haproxy volume.
+        haproxy:
+          description: NetBox HAProxy
+          image: docker.io/library/haproxy:{{ haproxy_version }}
+          # The image runs as the unprivileged user haproxy, which may not
+          # bind ports 80 and 443. haproxy starts as root, binds the ports,
+          # reads the key and then switches to that user (user/group in
+          # haproxy.cfg).
+          user: root
+          volumes:
+            - volume: haproxy
+              target: /usr/local/etc/haproxy
+              options: [ro, Z]
     #}

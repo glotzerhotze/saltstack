@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homelab workloads</title>
+<!-- Template for scripts/workloads-report.py, which fills the DATA
+     placeholder in the script below with what it reads from the rendered
+     pillar. Edit this file for layout and wording, the script for what goes
+     into the report. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a reference sheet for the person who runs the fleet
+   IDEA a Swiss station timetable: each machine a station, its workloads the departures
+   PICTURE the board of web UIs at the top, then stations with the host's last octet hanging large
+   COLOUR white ground, black ink, signal red for every link you can open, one grey; night #0e0e0e
+   TYPE Archivo 800 at width 112 for names and numerals, Archivo for text
+   LAYOUT title and figures across the top, 4x2 board; stations as octet column + table; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--grey:light-dark(#686868,#9d9d9d);--line:light-dark(#dcdcdc,#2e2e2e);--red:light-dark(#e4002b,#ff4d66);--tile:light-dark(#111,#1b1b1b);--tink:#fff;--soft:light-dark(#f3f3f3,#181818)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.top{border-top:10px solid var(--ink)}
+h1,h2,.num,.fig b,.tile b{font-stretch:112%;font-weight:800;letter-spacing:-.02em;line-height:1.05}
+h1{font-size:clamp(34px,5vw,52px);margin:0 0 10px;text-wrap:balance}
+.lede{margin:0;max-width:68ch;color:var(--grey)}
+.lede b{color:var(--ink);font-weight:600}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:28px 0 0;border-top:2px solid var(--ink)}
+.fig{padding:12px 16px 4px 0}
+.fig b{display:block;font-size:clamp(36px,5vw,56px);font-variant-numeric:tabular-nums}
+.fig span{color:var(--grey);font-size:14px}
+.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:28px}
+.tile{display:grid;grid-template-rows:auto 1fr auto;gap:6px;min-height:150px;padding:16px 16px 14px;background:var(--tile);color:var(--tink);text-decoration:none;border-radius:4px;outline-offset:3px}
+.tile b{font-size:22px}
+.tile .host{font-size:14px;color:#bdbdbd}
+.tile .url{font-size:13px;color:#d6d6d6;overflow-wrap:anywhere}
+.tile .go{display:flex;justify-content:space-between;align-items:end;gap:8px}
+.tile .arr{flex:none;width:36px;height:36px;border-radius:50%;background:var(--red);display:grid;place-items:center;transition:transform .2s}
+.tile:hover .arr,.tile:focus-visible .arr{transform:translateX(4px)}
+.tile:focus-visible{outline:3px solid var(--red)}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-top:26px}
+.tools label{font-weight:600}
+#q{font:inherit;font-size:16px;width:min(100%,340px);min-height:44px;padding:8px 12px;border:2px solid var(--ink);border-radius:4px;background:var(--bg);color:var(--ink)}
+#q:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+nav{display:flex;flex-wrap:wrap;gap:4px 18px}
+nav a{display:inline-flex;align-items:center;min-height:44px;font-weight:600;text-decoration-color:var(--red);text-underline-offset:4px}
+.station,.notes{display:grid;grid-template-columns:minmax(7rem,11rem) minmax(0,1fr);gap:0 28px;border-top:6px solid var(--ink);padding-top:14px;margin-top:44px}
+.num{font-size:clamp(56px,8vw,104px)}
+.num small{font-size:.45em;color:var(--grey);font-weight:700}
+h2{font-size:clamp(28px,3.4vw,40px);margin:4px 0 6px}
+.meta{margin:0;color:var(--grey);font-size:15px}
+.meta code{color:var(--ink)}
+.role{margin:6px 0 16px;max-width:70ch}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;font-weight:600;color:var(--grey);padding:8px 12px 8px 0;border-bottom:2px solid var(--ink)}
+td{vertical-align:top;padding:12px 12px 12px 0;border-bottom:1px solid var(--line)}
+tr.off td{color:var(--grey)}
+.w b{font-size:17px}
+.w p{margin:2px 0 0;font-size:14px;color:var(--grey);max-width:34ch}
+.tag{display:inline-block;margin-left:6px;padding:0 7px;border:1px solid currentColor;border-radius:3px;font-size:12px;font-weight:600;vertical-align:2px;white-space:nowrap}
+.img{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin:0 0 6px}
+.img span{overflow-wrap:anywhere}
+.img .reg{color:var(--grey)}
+.img .v{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.img .note{grid-column:1/-1;font-size:13px;color:var(--grey);margin-top:-2px}
+.addr{white-space:nowrap;font-variant-numeric:tabular-nums}
+.addr small{display:block;color:var(--grey);font-size:13px}
+.acc a{display:inline-flex;align-items:center;min-height:32px;color:var(--red);font-weight:600;text-underline-offset:3px;overflow-wrap:anywhere}
+.acc a.api{color:var(--ink);font-weight:400}
+.acc div{margin-bottom:4px}
+.acc .plain{color:var(--grey);font-size:14px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;overflow-wrap:anywhere}
+.empty{display:none;margin:36px 0 0;padding:18px;background:var(--soft);border-radius:4px}
+.notes ol{margin:4px 0 0;padding-left:1.3em;max-width:74ch}
+.notes li{margin-bottom:10px}
+.src{color:var(--grey);font-size:14px;margin-top:28px}
+.hide{display:none!important}
+@media(max-width:1000px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.station,.notes{grid-template-columns:minmax(0,1fr)}.num{font-size:64px}.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.board{grid-template-columns:minmax(0,1fr)}.tile{min-height:0}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:10px;border:0;padding:4px 0}.stack td::before{content:attr(data-l);color:var(--grey);font-size:13px}.w p{max-width:none}}
+@media(prefers-reduced-motion:reduce){.tile .arr{transition:none}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <h1>Homelab workloads</h1>
+  <p class="lede" id="lede">Every machine Salt manages, what runs on it, the version pinned for each image and where to open it.</p>
+  <div class="figs" id="figs"></div>
+  <div class="board" id="board" aria-label="Web UIs"></div>
+  <div class="tools">
+    <label for="q">Filter</label>
+    <input id="q" type="search" placeholder="app, image, version or address" autocomplete="off">
+    <nav id="nav" aria-label="Sections"></nav>
+  </div>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+  <div id="stations"></div>
+  <p class="empty" id="empty">Nothing matches that filter.</p>
+
+  <section class="notes" id="fleet">
+    <div class="num" aria-hidden="true">all</div>
+    <div>
+      <h2>On every machine</h2>
+      <p class="role" id="fleettext"></p>
+      <div class="scroll"><table class="stack"><thead><tr><th>Service</th><th>Version</th><th>What it does</th></tr></thead><tbody id="fleetrows"></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="notes" id="notes">
+    <div aria-hidden="true"></div>
+    <div>
+      <h2>Worth knowing</h2>
+      <ol id="notelist"></ol>
+      <p class="src">Generated by <code>scripts/workloads-report.py</code> from <code>pillar/ipam.yaml</code> (machines, reserved addresses) and each machine's rendered pillar: <code>quadlets</code> (apps, images, tags), <code>acme_sh</code> (certificate names, used as URLs), <code>samba</code>, <code>restic</code>, <code>telegraf</code>. Notes on Renovate come from <code>renovate.json</code>.</p>
+    </div>
+  </section>
+</div></main>
+
+<script>
+{
+const DATA = __DATA__;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// escaped text with `code` spans
+const md = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const bare = h => h.replace(/^https?:\/\//, '').replace(/\/$/, '');
+const arrow = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8 3l5 5-5 5" fill="none" stroke="#fff" stroke-width="2"/></svg>';
+const hay = (m, a) => [m.id, a.key, a.name, a.desc, a.ip, a.ip6, a.plain, a.state,
+  ...a.containers.flatMap(c => [c.name, c.registry, c.repo, c.tag]), ...a.urls.map(u => u.h)].join(' ').toLowerCase();
+const isRunning = a => a.state === 'running' && !a.host;
+const machines = DATA.machines;
+
+const g = DATA.generated;
+document.getElementById('lede').innerHTML = 'Every machine Salt manages, what runs on it, the version pinned for each image and where to open it. '
+  + `<b>Versions are the tags in the repo at commit ${esc(g.commit)} (${esc(g.date)})${g.dirty ? ' plus uncommitted changes' : ''}</b>, not read from the running hosts. Generated ${esc(g.generated)}.`;
+
+const running = machines.flatMap(m => m.apps.filter(isRunning).map(a => ({m, a})));
+const uis = running.flatMap(({m, a}) => a.urls.filter(u => u.ui).map(u => ({m, a, u})));
+const figs = [[machines.length, 'machines'], [running.length, 'apps running'],
+  [running.reduce((n, x) => n + x.a.containers.length, 0), 'containers'], [uis.length, 'web UIs']];
+document.getElementById('figs').innerHTML = figs.map(([n, l]) => `<div class="fig"><b>${n}</b><span>${l}</span></div>`).join('');
+
+document.getElementById('board').innerHTML = uis.map(({m, a, u}) =>
+  `<a class="tile" href="${esc(u.h)}" target="_blank" rel="noopener" data-k="${esc(hay(m, a))}">
+    <b>${esc(u.t)}</b><span class="host">${esc(m.id)} · ${esc(a.ip)}</span>
+    <span class="go"><span class="url">${esc(bare(u.h))}</span><span class="arr">${arrow}</span></span></a>`).join('');
+
+document.getElementById('nav').innerHTML = [...machines.map(m => [m.id, m.id]), ['fleet', 'Every machine'], ['notes', 'Notes']]
+  .map(([id, t]) => `<a href="#${esc(id)}">${esc(t)}</a>`).join('');
+
+const TAGS = {reserved: 'reserved', absent: 'absent', stopped: 'stopped'};
+const row = (m, a) => `<tr class="${a.state === 'running' ? '' : 'off'}" data-k="${esc(hay(m, a))}">
+  <td class="w" data-l="Workload"><div><b>${esc(a.name)}</b>${TAGS[a.state] ? `<span class="tag">${TAGS[a.state]}</span>` : ''}${a.host ? '<span class="tag">on the host</span>' : ''}${a.desc ? `<p>${esc(a.desc)}</p>` : ''}</div></td>
+  <td data-l="Images"><div>${a.containers.map(c =>
+    `<div class="img"><span title="${esc(c.name)}"><span class="reg">${esc(c.registry ? c.registry + '/' : '')}</span>${esc(c.repo)}</span><span class="v">${esc(c.tag)}</span>${c.note ? `<span class="note">${esc(c.note)}</span>` : ''}</div>`).join('')}</div></td>
+  <td class="addr" data-l="Address"><div>${esc(a.ip)}${a.ip6 ? `<small>${esc(a.ip6)}</small>` : ''}</div></td>
+  <td class="acc" data-l="Open"><div>${a.urls.map(u =>
+    `<div><a class="${u.ui ? '' : 'api'}" href="${esc(u.h)}" target="_blank" rel="noopener">${esc(u.label || bare(u.h))} ↗</a></div>`).join('')}${a.plain ? `<div class="plain">${esc(a.plain)}</div>` : ''}</div></td></tr>`;
+
+document.getElementById('stations').innerHTML = machines.map(m => {
+  const n = m.apps.filter(isRunning).length;
+  return `<section class="station" id="${esc(m.id)}">
+    <div class="num" aria-hidden="true"><small>.</small>${esc((m.ip || '').split('.').pop())}</div>
+    <div><h2>${esc(m.id)}</h2>
+      <p class="meta">${m.kind ? esc(m.kind) + ' · ' : ''}${esc(m.ip)} · ${n} app${n === 1 ? '' : 's'} running · <code>ssh root@${esc(m.ip)}</code></p>
+      ${m.role ? `<p class="role">${esc(m.role)}</p>` : ''}
+      <div class="scroll"><table class="stack"><thead><tr><th>Workload</th><th>Images and pinned versions</th><th>Address</th><th>Open</th></tr></thead>
+      <tbody>${m.apps.map(a => row(m, a)).join('')}</tbody></table></div></div></section>`; }).join('');
+
+document.getElementById('fleettext').textContent = DATA.fleetText;
+document.getElementById('fleetrows').innerHTML = DATA.fleet.map(s =>
+  `<tr><td data-l="Service"><b>${esc(s.name)}</b></td><td data-l="Version" style="white-space:nowrap">${esc(s.version)}</td><td data-l="What it does">${md(s.desc)}</td></tr>`).join('');
+document.getElementById('notelist').innerHTML = DATA.notes.map(n => `<li>${md(n)}</li>`).join('');
+
+const q = document.getElementById('q');
+q.addEventListener('input', () => {
+  const t = q.value.trim().toLowerCase();
+  let any = false;
+  document.querySelectorAll('#board .tile').forEach(el => el.classList.toggle('hide', !!t && !el.dataset.k.includes(t)));
+  document.querySelectorAll('.station').forEach(sec => {
+    let shown = 0;
+    sec.querySelectorAll('tbody tr').forEach(tr => { const ok = !t || tr.dataset.k.includes(t); tr.classList.toggle('hide', !ok); shown += ok; });
+    sec.classList.toggle('hide', !shown); any = any || shown > 0;
+  });
+  document.getElementById('empty').style.display = any ? 'none' : 'block';
+});
+}
+</script>
+</body>
+</html>

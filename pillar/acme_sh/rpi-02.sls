@@ -1,6 +1,6 @@
-# acme_sh on rpi-02: the certificate for grafana. Account and Gandi DNS
-# settings are the same as in server-01.sls; see acme_sh/defaults.yaml for
-# all defaults.
+# acme_sh on rpi-02: the certificates for grafana and NetBox (off while
+# NetBox is disabled). Account and Gandi DNS settings are the same as in
+# server-01.sls; see acme_sh/defaults.yaml for all defaults.
 acme_sh:
   email: tilo@klessen.cloud
   # version: '3.1.6'
@@ -31,3 +31,17 @@ acme_sh:
         ca: null
       # haproxy reads the certificate only at start
       reload_cmd: systemctl try-restart grafana-haproxy.service
+
+    # NetBox web UI and API, served by haproxy in the netbox pod like
+    # grafana's. absent: true while netbox is disabled: nothing is issued,
+    # and the removal finds nothing to remove. Delete it when you enable the
+    # app (pillar/quadlets/rpi-02.sls).
+    netbox.mgmt.gz.klessen.cloud:
+      absent: true
+      files:
+        key: /var/lib/containers/storage/volumes/netbox-haproxy/_data/netbox.pem.key
+        fullchain: /var/lib/containers/storage/volumes/netbox-haproxy/_data/netbox.pem
+        cert: null
+        ca: null
+      # haproxy reads the certificate only at start
+      reload_cmd: systemctl try-restart netbox-haproxy.service

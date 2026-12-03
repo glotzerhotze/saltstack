@@ -105,6 +105,16 @@ Container conventions to follow:
   `test/pillar/<suite>/`, grains from `test/grains/<suite>.yaml` (falls
   back to `default.yaml`). The rendered states land in `test/out/<suite>/`
   (gitignored). Needs a local `salt-call` (`/opt/salt/salt-call` here).
+- `scripts/workloads-report.py [-o file]`: writes an HTML report of every
+  host in `pillar/ipam.yaml` and its workloads (apps, images and pinned
+  tags, addresses, browser URLs, host services, Renovate notes) to
+  `report/workloads.html` (gitignored). It renders each host's real pillar
+  with the local `salt-call` and a stub `onepassword` module, so it never
+  reads 1Password; it takes about a minute. URLs come from the `acme_sh`
+  certificate names; what an image offers (UI path, port, API) comes from
+  `IMAGES` in the script, so add an entry there for each new image (the
+  script warns about missing ones). The layout is
+  `scripts/workloads-report.html`.
 - `test/pillar/default/`: test pillar. Several files are symlinks to the
   formula's `pillar.example`, so editing an example changes the test. Use
   placeholders only: test pillar never calls `onepassword.*`. Its `top.sls`

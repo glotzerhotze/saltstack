@@ -3,3 +3,4 @@ config/onepassword.token
 .DS_Store
 .idea/
 test/out/
+report/
