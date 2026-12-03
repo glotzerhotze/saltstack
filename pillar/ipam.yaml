@@ -77,7 +77,7 @@ hosts:
         ipv4: 192.168.23.108
         ipv6: 'fd42:ac1d:feed:1::6c'
         mac:  '02:ac:1d:fe:ed:6c'
-      op-connect:                     # reserved, the app is commented out
+      op-connect:
         ipv4: 192.168.23.109
         ipv6: 'fd42:ac1d:feed:1::6d'
         mac:  '02:ac:1d:fe:ed:6d'

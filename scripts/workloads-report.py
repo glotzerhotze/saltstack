@@ -82,7 +82,7 @@ IMAGES = {
     "netboxcommunity/netbox": dict(name="NetBox", ui="/"),
     "library/postgres": dict(helper=True),
     "library/registry": dict(api="/v2/_catalog"),
-    "1password/connect-api": dict(links=[("API", "http://{ip}:8080/")], access="REST API for 1Password clients"),
+    "1password/connect-api": dict(api="/v1/vaults", access="REST API for op and the SDKs, with a token"),
     "1password/connect-sync": dict(helper=True),
     "library/haproxy": dict(helper=True),
     "library/redis": dict(helper=True),

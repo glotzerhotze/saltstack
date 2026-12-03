@@ -119,7 +119,7 @@ write_environment:
   # is disabled (enabled: false only removes a file that isn't there); set
   # enabled: true when you enable the app.
   netbox-haproxy:
-    enabled: false
+    enabled: true
     path: /var/lib/containers/storage/volumes/netbox-haproxy/_data/haproxy.cfg
     createpath: true
     owner: root

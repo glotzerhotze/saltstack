@@ -26,9 +26,12 @@ minion config for minion-side use. Never put the token in pillar.
     onepassword:
       # Service account token in a file only the salt-master user can read
       token_file: /etc/salt/onepassword.token
-      # ...or a Connect server (wins over the service account if both are set)
-      # connect_host: https://op-connect.example.com:8080
+      # ...and/or a Connect server. With both, Connect is tried first and the
+      # service account is the fallback (see "Connect and fallback" below).
+      # connect_host: https://op-connect.example.com
       # connect_token_file: /etc/salt/onepassword-connect.token
+      # connect_timeout: 10   # seconds per op call and check via Connect
+      # connect_retry: 300    # after Connect was found down, skip it this long
       op_bin: /usr/local/bin/op     # default: "op" from PATH
       timeout: 30                   # seconds per op call
       cache_ttl: 300                # in-memory cache per process; 0 = off
@@ -75,6 +78,7 @@ Quick checks on the master (runs the module in the master's context):
     salt-run salt.cmd onepassword.version
     salt-run salt.cmd onepassword.read 'op://Infra/myapp-db/password'
     salt-run salt.cmd onepassword.ratelimit
+    salt-run salt.cmd onepassword.connect_status
 
 Rate limits and caching
 -----------------------
@@ -91,6 +95,25 @@ Nothing is written to disk. For large fleets a Connect server, which has no
 request quotas, is the better backend; ``op`` uses it when ``connect_host``
 is set.
 
+Connect and fallback
+--------------------
+With ``connect_host`` and a service account token both set, every read goes
+to Connect first. When ``op`` fails there, the module asks the server for its
+vault list with the Connect token (``GET /v1/vaults``):
+
+- No answer, a TLS error, an error status or a rejected token: Connect is
+  down. This read and every read for the next ``connect_retry`` seconds go to
+  the service account, and one warning is logged.
+- The list comes back: only this reference failed (a vault the Connect
+  server may not read, or something ``op`` doesn't fetch through Connect).
+  It is read with the service account, and a warning names it.
+
+A missing or empty ``connect_token_file`` counts as down too, so the master
+keeps working before the token has been provisioned, and while the Connect
+server is down the master can still render the pillar that repairs it.
+Without a service account token there is no fallback: Connect errors fail
+the render. ``connect_status`` checks the server without reading a secret.
+
 Errors
 ------
 Every failure raises ``CommandExecutionError``, so the pillar or template
@@ -102,12 +125,15 @@ import hashlib
 import json
 import logging
 import os
+import ssl
 import stat
 import subprocess
 import sys
 import threading
 import time
 import types
+import urllib.error
+import urllib.request
 
 import salt.utils.files
 import salt.utils.path
@@ -127,6 +153,8 @@ _DEFAULTS = {
     "account": None,
     "config_dir": None,
     "timeout": 30,
+    "connect_timeout": 10,
+    "connect_retry": 300,
     "cache_ttl": 300,
     "cli_cache": False,
 }
@@ -199,30 +227,70 @@ def _load_secret(conf, key):
     return str(value).strip() if value else None
 
 
-def _build_env(conf):
-    """Return (environment for op, fingerprint of the credentials in use)."""
+def _number(value, default, minimum=0.0):
+    """value as a float, or default if it isn't a number of at least minimum."""
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    return value if value >= minimum else float(default)
+
+
+def _sa_env(token):
     env = os.environ.copy()
-    connect_host = conf.get("connect_host")
-    if connect_host:
-        token = _load_secret(conf, "connect_token")
-        if not token:
-            raise CommandExecutionError(
-                "onepassword: connect_host is set but connect_token/connect_token_file is not"
-            )
-        env.pop("OP_SERVICE_ACCOUNT_TOKEN", None)
-        env["OP_CONNECT_HOST"] = str(connect_host)
-        env["OP_CONNECT_TOKEN"] = token
-        identity = f"connect|{connect_host}|{token}"
-    else:
-        token = _load_secret(conf, "token")
+    # OP_CONNECT_* would take precedence over the service account.
+    env.pop("OP_CONNECT_HOST", None)
+    env.pop("OP_CONNECT_TOKEN", None)
+    if token:
+        env["OP_SERVICE_ACCOUNT_TOKEN"] = token
+    return env
+
+
+def _connect_env(host, token):
+    env = os.environ.copy()
+    env.pop("OP_SERVICE_ACCOUNT_TOKEN", None)
+    env["OP_CONNECT_HOST"] = host
+    env["OP_CONNECT_TOKEN"] = token
+    return env
+
+
+def _plan(conf):
+    """
+    Return (fingerprint, backends). backends: what to try in order, each as
+    (name, environment for op, timeout); at most Connect, then the service
+    account. fingerprint: a hash of all credentials, for the cache key.
+    """
+    timeout = _number(conf.get("timeout"), 30, 1)
+    sa_token = _load_secret(conf, "token")
+    host = str(conf.get("connect_host") or "").strip()
+    backends, identity = [], []
+    if host:
+        identity.append("connect|" + host)
+        try:
+            token = _load_secret(conf, "connect_token")
+            if not token:
+                raise CommandExecutionError(
+                    "onepassword: connect_host is set but connect_token/connect_token_file is not"
+                )
+        except CommandExecutionError as exc:
+            if not sa_token:
+                raise
+            _connect_failed(conf, host, str(exc))
+            token = None
         if token:
-            # OP_CONNECT_* would take precedence over the service account.
-            env.pop("OP_CONNECT_HOST", None)
-            env.pop("OP_CONNECT_TOKEN", None)
-            env["OP_SERVICE_ACCOUNT_TOKEN"] = token
-            identity = f"sa|{token}"
-        else:
-            identity = "env|" + "|".join(
+            identity.append(token)
+            if not (sa_token and _connect_down(host)):
+                connect_timeout = min(timeout, _number(conf.get("connect_timeout"), 10, 1))
+                backends.append(("connect", _connect_env(host, token), connect_timeout))
+    if sa_token:
+        identity.append("sa|" + sa_token)
+        backends.append(("service account", _sa_env(sa_token), timeout))
+    if not backends:
+        # nothing configured: whatever OP_* variables the daemon has
+        env = os.environ.copy()
+        identity.append(
+            "env|"
+            + "|".join(
                 env.get(var, "")
                 for var in (
                     "OP_CONNECT_HOST",
@@ -231,13 +299,98 @@ def _build_env(conf):
                     "OP_ACCOUNT",
                 )
             )
+        )
+        backends.append(("environment", env, timeout))
     if not conf.get("cli_cache"):
-        env["OP_CACHE"] = "false"
-    identity += f"|{conf.get('account')}"
-    return env, hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        for _, env, _ in backends:
+            env["OP_CACHE"] = "false"
+    identity.append(f"account|{conf.get('account')}")
+    return hashlib.sha256("\n".join(identity).encode("utf-8")).hexdigest(), backends
 
 
-def _run_op(conf, env, subcommand, positionals=(), global_flags=True):
+def _connect_down(host):
+    store = _proc_store()
+    with store.lock:
+        return store.connect_down.get(host, 0) > time.monotonic()
+
+
+def _connect_failed(conf, host, reason):
+    """Skip Connect for connect_retry seconds; warn when it was up until now."""
+    retry = _number(conf.get("connect_retry"), 300)
+    store = _proc_store()
+    now = time.monotonic()
+    with store.lock:
+        was_down = store.connect_down.get(host, 0) > now
+        store.connect_down[host] = now + retry
+    if not was_down:
+        log.warning(
+            "onepassword: Connect server %s is unavailable (%s); "
+            "using the service account for %gs",
+            host,
+            reason,
+            retry,
+        )
+
+
+def _describe(exc):
+    """A short reason for a failed request to Connect; never contains the token."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTP {exc.code} {exc.reason}"
+    if isinstance(exc, urllib.error.URLError):
+        return str(exc.reason)
+    return str(exc) or type(exc).__name__
+
+
+def _ssl_context():
+    """System CAs, plus certifi's (which Salt ships with requests) if present."""
+    ctx = ssl.create_default_context()
+    try:
+        import certifi  # pylint: disable=import-outside-toplevel
+
+        ctx.load_verify_locations(cafile=certifi.where())
+    except Exception:  # pylint: disable=broad-except
+        pass
+    return ctx
+
+
+def _connect_vaults(host, token, timeout):
+    """GET /v1/vaults on the Connect server: the vaults its token may read."""
+    req = urllib.request.Request(
+        host.rstrip("/") + "/v1/vaults",
+        headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if not isinstance(data, list):
+        raise ValueError("unexpected answer from /v1/vaults")
+    return data
+
+
+def _fetch(conf, backends, what, fetch):
+    """Return fetch(env, timeout) from the first backend that succeeds."""
+    for _, env, timeout in backends[:-1]:
+        # Only Connect is ever followed by another backend.
+        host = env["OP_CONNECT_HOST"]
+        try:
+            return fetch(env, timeout)
+        except CommandExecutionError as exc:
+            try:
+                _connect_vaults(host, env["OP_CONNECT_TOKEN"], timeout)
+            except Exception as probe:  # pylint: disable=broad-except
+                _connect_failed(conf, host, _describe(probe))
+            else:
+                log.warning(
+                    "onepassword: Connect server %s could not serve %s, "
+                    "trying the service account: %s",
+                    host,
+                    what,
+                    exc,
+                )
+    _, env, timeout = backends[-1]
+    return fetch(env, timeout)
+
+
+def _run_op(conf, env, subcommand, positionals=(), global_flags=True, timeout=None):
     """Run op and return stdout as bytes. Raises CommandExecutionError."""
     op_bin = _find_op(conf["op_bin"]) or str(conf["op_bin"])
     cmd = [op_bin] + list(subcommand)
@@ -249,7 +402,7 @@ def _run_op(conf, env, subcommand, positionals=(), global_flags=True):
     cmd += list(positionals)
 
     shown = " ".join([s for s in subcommand if not s.startswith("-")] + list(positionals))
-    timeout = float(conf.get("timeout") or 30)
+    timeout = timeout or _number(conf.get("timeout"), 30, 1)
     log.debug("onepassword: running op %s", shown)
     try:
         proc = subprocess.run(
@@ -278,12 +431,18 @@ def _proc_store():
         store.lock = threading.Lock()
         store.entries = {}
         store = sys.modules.setdefault(_PROC_CACHE, store)
+    if not hasattr(store, "connect_down"):
+        # a store made by an earlier version of this module
+        store.connect_down = {}
     return store
 
 
-def _cached(conf, kind, key_parts, fetch):
-    """Return fetch(env), deduplicated per run and cached per process for cache_ttl."""
-    env, fingerprint = _build_env(conf)
+def _cached(conf, kind, key_parts, what, fetch):
+    """
+    Return fetch(env, timeout), deduplicated per run and cached per process
+    for cache_ttl. what names the value in log messages.
+    """
+    fingerprint, backends = _plan(conf)
     key = (fingerprint, kind) + tuple(key_parts)
 
     run_cache = __context__.setdefault(_CONTEXT_KEY, {})
@@ -302,7 +461,7 @@ def _cached(conf, kind, key_parts, fetch):
             run_cache[key] = hit[1]
             return hit[1]
 
-    value = fetch(env)  # raises on failure; failures are never cached
+    value = _fetch(conf, backends, what, fetch)  # raises; failures are never cached
     run_cache[key] = value
     if store is not None:
         now = time.monotonic()
@@ -386,8 +545,8 @@ def read(reference):
     conf = _conf()
     ref = _check_reference(reference)
 
-    def fetch(env):
-        out = _run_op(conf, env, ["read", "--no-newline"], [ref])
+    def fetch(env, timeout):
+        out = _run_op(conf, env, ["read", "--no-newline"], [ref], timeout=timeout)
         try:
             return out.decode("utf-8")
         except UnicodeDecodeError:
@@ -395,7 +554,7 @@ def read(reference):
                 f"onepassword: {ref} is not UTF-8 text (binary file attachment?)"
             )
 
-    return _cached(conf, "read", (ref,), fetch)
+    return _cached(conf, "read", (ref,), ref, fetch)
 
 
 def get(vault, item, field="password", section=None):
@@ -457,15 +616,15 @@ def item(vault, item):
     vault = _check_name(vault, "vault")
     item = _check_name(item, "item")
 
-    def fetch(env):
+    def fetch(env, timeout):
         base = ["item", "get", "--format=json", f"--vault={vault}"]
         try:
-            out = _run_op(conf, env, base + ["--reveal"], [item])
+            out = _run_op(conf, env, base + ["--reveal"], [item], timeout=timeout)
         except CommandExecutionError as exc:
             # Older CLI releases don't know --reveal and print values anyway.
             if "unknown flag" not in str(exc) or "reveal" not in str(exc):
                 raise
-            out = _run_op(conf, env, base, [item])
+            out = _run_op(conf, env, base, [item], timeout=timeout)
         try:
             data = json.loads(out.decode("utf-8"))
         except ValueError:
@@ -474,13 +633,14 @@ def item(vault, item):
             )
         return _fields_map(data)
 
-    return dict(_cached(conf, "item", (vault, item), fetch))
+    return dict(_cached(conf, "item", (vault, item), f"item {item} in vault {vault}", fetch))
 
 
 def ratelimit():
     """
     Show the service account's current rate-limit usage
-    (``op service-account ratelimit``). Not cached; not available via Connect.
+    (``op service-account ratelimit``). Not cached. Always asks with the
+    service account, also when a Connect server is configured.
 
     CLI Example:
 
@@ -489,13 +649,44 @@ def ratelimit():
         salt-run salt.cmd onepassword.ratelimit
     """
     conf = _conf()
-    env, _ = _build_env(conf)
+    # without token/token_file: the daemon's own OP_SERVICE_ACCOUNT_TOKEN
+    env = _sa_env(_load_secret(conf, "token"))
     out = _run_op(conf, env, ["service-account", "ratelimit", "--format=json"])
     text = out.decode("utf-8", "replace").strip()
     try:
         return json.loads(text)
     except ValueError:
         return text
+
+
+def connect_status():
+    """
+    Check the Connect server set as ``connect_host`` without reading a
+    secret: does it answer over https, accept the token, and which vaults
+    may it read. Not cached; does not use ``op``.
+
+    CLI Example:
+
+    .. code-block:: bash
+
+        salt-run salt.cmd onepassword.connect_status
+    """
+    conf = _conf()
+    host = str(conf.get("connect_host") or "").strip()
+    if not host:
+        raise CommandExecutionError("onepassword: connect_host is not set")
+    token = _load_secret(conf, "connect_token")
+    if not token:
+        raise CommandExecutionError("onepassword: connect_token/connect_token_file is not set")
+    timeout = min(
+        _number(conf.get("timeout"), 30, 1), _number(conf.get("connect_timeout"), 10, 1)
+    )
+    try:
+        vaults = _connect_vaults(host, token, timeout)
+    except Exception as exc:  # pylint: disable=broad-except
+        return {"host": host, "ok": False, "error": _describe(exc)}
+    names = sorted(str(v.get("name") or v.get("id")) for v in vaults if isinstance(v, dict))
+    return {"host": host, "ok": True, "vaults": names}
 
 
 def version():

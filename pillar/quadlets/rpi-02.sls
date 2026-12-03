@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 # vim: ft=yaml
 #
-# Quadlets on rpi-02: Unbound, netboot.xyz, Grafana and the Ansible control
-# node on the shared macvlan network. Pi-hole, 1Password Connect and NetBox
+# Quadlets on rpi-02: Unbound, netboot.xyz, Grafana, 1Password Connect and
+# the Ansible control node on the shared macvlan network. Pi-hole and NetBox
 # are defined but disabled.
 # Schema: salt/quadlets/README.md
 # Addresses: pillar/ipam.yaml
@@ -31,8 +31,8 @@
 {#- ansible-controller: pin a version tag you have validated #}
 {#- renovate: depName=hub.klessen.cloud/glotzerhotze/ansible-controller #}
 {%- set ansible_controller_version = '2.22.0-1' %}
-{#- op-connect is disabled below. connect-sync uses the same tag as
-    connect-api; 1Password releases both together. #}
+{#- op-connect: connect-sync uses the same tag as connect-api; 1Password
+    releases both together. #}
 {#- renovate: depName=docker.io/1password/connect-api #}
 {%- set op_connect_version = '1.8.4' %}
 {#- netbox is disabled below. Its pod follows the docker-compose.yml of
@@ -382,37 +382,45 @@ quadlets:
 
     # -> /etc/containers/systemd/op-connect/{op-connect.pod,
     #      op-connect-api.container, op-connect-sync.container,
-    #      op-connect-data.volume}
+    #      op-connect-{data,tls}.volume}
     #    pod "op-connect" (op-connect-pod.service), containers
     #    op-connect-api (op-connect-api.service) and op-connect-sync. sync
     #    keeps a local copy of the vaults the Connect server may read in the
-    #    data volume, api serves it as plain http on port 8080 of the pod's
-    #    address. Clients authenticate with an access token of the server.
-    # op-connect is disabled, in a Jinja comment for the same reason as
-    # pihole. To enable it:
-    #   1. Create a Connect server in 1Password with access to the vaults it
-    #      should serve, and keep its 1password-credentials.json in
-    #      1Password.
-    #   2. Put that file's reference into secrets below; the one there is a
-    #      proposal, not an existing item. A reference that does not exist
-    #      fails the whole pillar of rpi-02.
-    #   3. Delete the two Jinja comment marker lines around the app.
-    {#- op-connect disabled
+    #    data volume. api serves it over https on port 443 of the pod's
+    #    address as https://op-connect.mgmt.gz.klessen.cloud, with the
+    #    certificate acme_sh puts into the tls volume
+    #    (pillar/acme_sh/rpi-02.sls). Clients authenticate with an access
+    #    token of the server.
+    #    The Salt master reads its secrets here first and falls back to the
+    #    service account while this server can't be reached
+    #    (config/40-onepassword.conf), so it can still render this pillar to
+    #    repair it.
+    #    api needs the certificate to start: the first time, apply acme_sh
+    #    before quadlets (a highstate does).
     op-connect:
       description: 1Password Connect
       ip: {{ ip('hosts:rpi-02:apps:op-connect:ipv4') }}
       ip6: {{ ip('hosts:rpi-02:apps:op-connect:ipv6') }}
       mac: "{{ mac('hosts:rpi-02:apps:op-connect:mac') }}"
-      # podman volume op-connect-data, shared by both containers. Both run
-      # as opuser (999:999), whose data directory in the images is 0700.
+      Pod:
+        # lets api bind 443 as its unprivileged image user (opuser, 999)
+        PodmanArgs: --sysctl=net.ipv4.ip_unprivileged_port_start=443
+      # podman volumes op-connect-data, shared by both containers, and
+      # op-connect-tls with the certificate and key, owned by opuser. Both
+      # containers run as opuser (999:999), whose data directory in the
+      # images is 0700.
       volumes:
         data:
           Volume:
             User: 999
             Group: 999
             Label: app=op-connect
+        tls:
+          Volume:
+            Label: app=op-connect
       # podman secret "op-connect-credentials", created on the host by the
-      # formula: the server's 1password-credentials.json
+      # formula: the server's 1password-credentials.json, a file attached to
+      # the item op-connect (its access token is the field credential)
       secrets:
         op-connect-credentials: {{ salt['onepassword.read']('op://infra/op-connect/1password-credentials.json') | yaml_dquote }}   # keep quoted
       # Settings as in 1Password's Helm chart, which also runs both
@@ -427,11 +435,18 @@ quadlets:
           environment:
             OP_SESSION: /home/opuser/.op/1password-credentials.json
             OP_HTTP_PORT: '8080'
+            # TLS on 443 with the certificate from the tls volume
+            OP_HTTPS_PORT: '443'
+            OP_TLS_CERT_FILE: /home/opuser/.op/tls/fullchain.pem
+            OP_TLS_KEY_FILE: /home/opuser/.op/tls/key.pem
             OP_BUS_PORT: '11220'
             OP_BUS_PEERS: localhost:11221
           volumes:
             - volume: data
               target: /home/opuser/.op/data
+            - volume: tls
+              target: /home/opuser/.op/tls
+              options: ro
           Container:
             # the app secret above as the file OP_SESSION points to
             Secret: op-connect-credentials,type=mount,target=/home/opuser/.op/1password-credentials.json,uid=999,gid=999,mode=0400
@@ -448,7 +463,6 @@ quadlets:
               target: /home/opuser/.op/data
           Container:
             Secret: op-connect-credentials,type=mount,target=/home/opuser/.op/1password-credentials.json,uid=999,gid=999,mode=0400
-    #}
 
     # -> /etc/containers/systemd/netbox/{netbox.pod, netbox.container,
     #      netbox-{worker,database,redis,haproxy}.container,
@@ -473,7 +487,6 @@ quadlets:
     #      as grafana's name does.
     #   Then, after the first start, create the first user:
     #     podman exec -it netbox /opt/netbox/netbox/manage.py createsuperuser
-    {#- netbox disabled
     netbox:
       description: NetBox
       ip: {{ ip('hosts:rpi-02:apps:netbox:ipv4') }}
@@ -631,4 +644,3 @@ quadlets:
             - volume: haproxy
               target: /usr/local/etc/haproxy
               options: [ro, Z]
-    #}

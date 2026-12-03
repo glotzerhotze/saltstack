@@ -89,7 +89,8 @@ Container conventions to follow:
     `netapi_enable_clients`, and salt-api on `127.0.0.1:8000` behind the
     pod's haproxy.
   - `30-gitfs.conf`: gitfs, currently disabled.
-  - `40-onepassword.conf`: settings for the `onepassword` module.
+  - `40-onepassword.conf`: settings for the `onepassword` module: the
+    service account token file and the Connect server on rpi-02.
   - `50-modules.conf`: `module_dirs`.
   - `onepassword.token`: the 1Password service account token. It is
     gitignored, but **it is deployed** with `config/*`.
@@ -115,6 +116,14 @@ Container conventions to follow:
   `IMAGES` in the script, so add an entry there for each new image (the
   script warns about missing ones). The layout is
   `scripts/workloads-report.html`.
+- `scripts/op-connect-bootstrap/`: brings up 1Password Connect by hand when
+  the service account is rate limited and pillar can't render. Copy each
+  script to its host and run it there as root: `rpi-02.sh` starts Connect
+  (secret, quadlet units, certificate), `rpi-01.sh` points the Salt master at
+  it (after `scripts/deploy.sh`). Secrets are typed in or read from the
+  downloaded credentials file. The scripts hold copies of the op-connect
+  values and unit files: change them with the app in
+  `pillar/quadlets/rpi-02.sls`.
 - `test/pillar/default/`: test pillar. Several files are symlinks to the
   formula's `pillar.example`, so editing an example changes the test. Use
   placeholders only: test pillar never calls `onepassword.*`. Its `top.sls`
@@ -171,11 +180,22 @@ wifi-security.psk: {{ salt['onepassword.read']('op://infra/<item>/<field>') | ya
 - Also available: `onepassword.get(vault, item, field='password',
   section=None)` and `onepassword.item(vault, item)`. The full docs are in
   the module docstring.
+- The master reads through the 1Password Connect server on rpi-02
+  (`op-connect` in `pillar/quadlets/rpi-02.sls`,
+  `https://op-connect.mgmt.gz.klessen.cloud`), which has no rate limit. Its
+  access token (`op://infra/op-connect/credential`) reaches the master
+  container as the podman secret `op-connect-token`, a file at
+  `/run/secrets/op-connect-token` (`pillar/quadlets/rpi-01.sls`). While
+  Connect can't be reached, or its token doesn't exist yet, the module falls
+  back to the service account and logs a warning; it also does that for a
+  single reference that Connect fails to serve. Without the fallback a
+  Connect outage would stop the master from rendering the pillar that
+  repairs Connect, so keep the service account token.
 - Only the master needs the `op` CLI (`/usr/bin/op` inside the container)
-  and the token. Minions only receive the resolved values in their own
+  and the tokens. Minions only receive the resolved values in their own
   pillar. Never call `onepassword.*` from states under `salt/`.
-- The service account is rate limited, and pillar renders for every minion
-  on every refresh. References by ID (`op://<vault-id>/<item-id>/...`) cost
+- The service account, the fallback, is rate limited, and pillar renders
+  for every minion on every refresh. References by ID (`op://<vault-id>/<item-id>/...`) cost
   1 read; references by name cost 3. The module caches values for
   `cache_ttl` (300 s), so a rotated secret reaches minions within 5 minutes,
   or right away after a master restart.
@@ -194,7 +214,8 @@ Rules:
   and avoid `pillar.items` on minions, which shows it.
 - Never read, print or modify `config/onepassword.token`.
 - To check a secret on the master, prefer `salt-run salt.cmd
-  onepassword.version` or `onepassword.ratelimit`. Only use
+  onepassword.version`, `onepassword.connect_status` (reachable over https,
+  token accepted, vaults it can read) or `onepassword.ratelimit`. Only use
   `salt-run salt.cmd onepassword.read` when the user asks, because it prints
   the secret.
 

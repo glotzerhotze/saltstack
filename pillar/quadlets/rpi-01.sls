@@ -76,9 +76,13 @@ quadlets:
           Volume: *salt_master_volume
         haproxy:
           Volume: *salt_master_volume
-      # podman secret "salt-api-pass", created on the host by the formula
+      # podman secrets "salt-api-pass" and "op-connect-token", created on the
+      # host by the formula
       secrets:
         salt-api-pass: {{ salt['onepassword.read']('op://infra/salt-master/password') | yaml_dquote }}   # keep quoted
+        # access token of the 1Password Connect server on rpi-02, for the
+        # onepassword module (connect_token_file in config/40-onepassword.conf)
+        op-connect-token: {{ salt['onepassword.read']('op://infra/op-connect/credential') | yaml_dquote }}   # keep quoted
       containers:
         app:
           description: Salt master with SaltGUI
@@ -100,9 +104,15 @@ quadlets:
             PUID: '1000'
             PGID: '1000'
           Container:
-            # SaltGUI / salt-api password from the app secret above; a new
-            # value restarts the container
-            Secret: salt-api-pass,type=env,target=SALT_API_USER_PASS
+            # app secrets above; a new value restarts the container
+            Secret:
+              # SaltGUI / salt-api password
+              - salt-api-pass,type=env,target=SALT_API_USER_PASS
+              # Connect token as a file only the salt user (PUID) can read.
+              # Not as OP_CONNECT_TOKEN in the environment: every process in
+              # the container would inherit it, the minion's commands too,
+              # and the module takes its settings from the config file.
+              - op-connect-token,type=mount,target=/run/secrets/op-connect-token,uid=1000,gid=1000,mode=0400
             HealthCmd: /usr/local/sbin/healthcheck
             HealthStartPeriod: 30s
           volumes:
