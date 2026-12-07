@@ -15,7 +15,7 @@
     so it only picks up rebuilds of the pinned version. #}
 {#- registry and registry-mirror #}
 {#- renovate: depName=docker.io/library/registry #}
-{%- set registry_version = '3.1.2' %}
+{%- set registry_version = '3.1.3' %}
 {#- paperless-ngx pod; gotenberg needs 8.13+ for --api-bind-ip, and tika's
     start command below is copied from the image (check it when raising
     paperless_tika_version) #}
