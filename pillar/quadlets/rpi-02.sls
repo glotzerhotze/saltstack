@@ -27,7 +27,7 @@
 {#- renovate: depName=docker.io/grafana/grafana-dev #}
 {%- set grafana_version = '13.1.0-25957875840' %}
 {#- renovate: depName=docker.io/library/haproxy #}
-{%- set haproxy_version = '3.4.8' %}
+{%- set haproxy_version = '3.5.0' %}
 {#- ansible-controller: pin a version tag you have validated #}
 {#- renovate: depName=hub.klessen.cloud/glotzerhotze/ansible-controller #}
 {%- set ansible_controller_version = '2.22.0-1' %}
