@@ -4,6 +4,7 @@ base:
     - luks_lvm
     - local_grains
     - locale
+    - chrony
     - write_environment
     - acme_sh
     - users

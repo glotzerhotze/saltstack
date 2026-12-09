@@ -8,6 +8,8 @@ base:
     - apt.common
     - luks_lvm.{{ short_name }}
     - locale.common
+    - chrony.common
+    - chrony.{{ short_name }}
     - local_grains.common
     - local_grains.{{ short_name }}
     - local_grains.{{ full_name }}

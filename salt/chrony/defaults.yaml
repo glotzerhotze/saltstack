@@ -1,0 +1,38 @@
+# Defaults for the chrony formula. Override any of these in pillar under the
+# `chrony` key (see pillar.example). The sources and options below reproduce
+# Debian's stock /etc/chrony/chrony.conf.
+chrony:
+  pkg: chrony
+  service: chrony
+  config: /etc/chrony/chrony.conf
+
+  # NTP sources, one mapping per chrony directive (pool, server, peer):
+  #   <host name or address>: <options>
+  # options is a list (joined with spaces) or a string, e.g. [iburst, nts];
+  # null or [] for none. false removes the entry, so a host's pillar can
+  # drop a source that the defaults or chrony/common.sls added.
+  pools:
+    2.debian.pool.ntp.org: [iburst]
+  servers: {}
+  peers: {}
+
+  # Every other chrony.conf directive (see chrony.conf(5)):
+  #   true            the directive alone (rtcsync)
+  #   string, number  one line with that value (makestep 1 3)
+  #   list            one line per item (allow, deny, refclock, ...)
+  #   false, null     left out, e.g. to drop one of these defaults
+  options:
+    # Debian's NetworkManager and dhclient hooks write DHCP-provided NTP
+    # servers to /run/chrony-dhcp
+    confdir: /etc/chrony/conf.d
+    sourcedir:
+      - /run/chrony-dhcp
+      - /etc/chrony/sources.d
+    keyfile: /etc/chrony/chrony.keys
+    driftfile: /var/lib/chrony/chrony.drift
+    ntsdumpdir: /var/lib/chrony
+    logdir: /var/log/chrony
+    maxupdateskew: 100.0
+    rtcsync: true
+    makestep: 1 3
+    leapsectz: right/UTC

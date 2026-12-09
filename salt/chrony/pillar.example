@@ -1,0 +1,49 @@
+# Example pillar for the chrony formula. Every key is optional: without any
+# pillar the formula writes Debian's stock config (see defaults.yaml).
+# This file is also the test pillar (test/pillar/default/chrony.sls).
+chrony:
+
+  # Drop the Debian pool from defaults.yaml ...
+  pools:
+    2.debian.pool.ntp.org: false
+    # ... and use the European pool instead, at most 4 of its servers
+    europe.pool.ntp.org: [iburst, maxsources 4]
+
+  # Single servers. Options as a list or one string; null for none.
+  servers:
+    # Network Time Security: authenticated, needs chrony >= 4.0
+    ptbtime1.ptb.de: [iburst, nts]
+    ptbtime2.ptb.de: iburst nts
+    time.cloudflare.com: [iburst, nts, prefer]
+    # the router, plain NTP, polled every 16-64 s
+    192.168.23.254: [iburst, minpoll 4, maxpoll 6]
+
+  # Symmetric peers, e.g. two hosts that keep each other in step
+  peers:
+    rpi-02.example.lan: null
+
+  options:
+    # serve time to the LAN (default: serve nobody). Lists become one
+    # line per item.
+    allow:
+      - 192.168.23.0/24
+      - 'fd42:ac1d:feed:1::/64'
+    deny:
+      - 192.168.23.66
+    # keep serving the LAN at stratum 10 when every source is lost
+    local: stratum 10 orphan
+    # read DHCP-provided servers only, not /etc/chrony/sources.d
+    sourcedir: /run/chrony-dhcp
+    # a GPS with PPS on a Raspberry Pi
+    refclock:
+      - SHM 0 refid NMEA offset 0.2 delay 0.2 noselect
+      - PPS /dev/pps0 lock NMEA refid PPS
+    # step the clock whenever it is off by more than 1 s (Raspberry Pis
+    # without an RTC boot with a stale clock)
+    makestep: 1 -1
+    # log statistics to logdir
+    log: tracking measurements statistics
+    # no RTC to keep in sync: false drops a default
+    rtcsync: false
+    # a directive without arguments
+    lock_all: true

@@ -1,0 +1,108 @@
+{#- Builds the `chrony` settings dict (defaults.yaml < pillar `chrony`),
+    validates it and renders chrony.conf into `chrony.lines`. Bad pillar
+    data fails the render with a message starting with `chrony:`. #}
+{%- import_yaml tpldir ~ '/defaults.yaml' as defaults %}
+{%- set chrony = salt['pillar.get']('chrony', default=defaults.chrony, merge=True) %}
+
+{#- one value on a chrony.conf line: a string or number, not empty, no line
+    breaks (which would smuggle in further directives) #}
+{%- macro check_value(where, v) %}
+{%-   if v is sameas true or v is sameas false or v is none
+         or not (v is string or v is number) %}
+{{-     raise('chrony: ' ~ where ~ ' must be a string or a number, not ' ~ v | tojson) }}
+{%-   elif v | string | trim == '' %}
+{{-     raise('chrony: ' ~ where ~ ' is empty') }}
+{%-   elif '\n' in v | string or '\r' in v | string %}
+{{-     raise('chrony: ' ~ where ~ ' contains a line break') }}
+{%-   endif %}
+{%- endmacro %}
+
+{#- ---- options -------------------------------------------------------- #}
+{%- set options = chrony.get('options') %}
+{%- if options is none %}
+{%-   set options = {} %}
+{%- elif options is not mapping %}
+{{-   raise('chrony: options must be a mapping of <directive>: <value>') }}
+{%- endif %}
+{%- for name in options %}
+{%-   if name is not string or name is not match('^[a-z][a-z_]*$') %}
+{{-     raise('chrony: options:' ~ name ~ ' is not a chrony.conf directive name') }}
+{%-   elif name in ['pool', 'server', 'peer'] %}
+{{-     raise('chrony: put ' ~ name ~ ' sources under chrony:' ~ name ~ 's, not under options') }}
+{%-   endif %}
+{%- endfor %}
+
+{#- confdir and include come first, as in Debian's stock file, so this
+    file overrides what the included files set; the rest is sorted #}
+{%- set first = ['confdir', 'include'] %}
+{%- set option_lines = {'head': [], 'tail': []} %}
+{%- for name in first + (options | list | sort | reject('in', first) | list)
+      if name in options %}
+{%-   set value = options[name] %}
+{%-   set where = 'options:' ~ name %}
+{%-   set part = option_lines.head if name in first else option_lines.tail %}
+{%-   if value is sameas true %}
+{%-     do part.append(name) %}
+{%-   elif value is sameas false or value is none %}
+{#-     left out #}
+{%-   elif value is mapping %}
+{{-     raise('chrony: ' ~ where ~ ' must be true, false, a string, a number or a list') }}
+{%-   elif value is string or value is number %}
+{%-     do check_value(where, value) %}
+{%-     do part.append(name ~ ' ' ~ value) %}
+{%-   else %}
+{%-     for item in value %}
+{%-       do check_value(where ~ '[' ~ loop.index0 ~ ']', item) %}
+{%-       do part.append(name ~ ' ' ~ item) %}
+{%-     endfor %}
+{%-   endif %}
+{%- endfor %}
+
+{#- ---- sources: pool, server, peer, each sorted by host ---------------- #}
+{%- set source_lines = [] %}
+{%- for kind in ['pool', 'server', 'peer'] %}
+{%-   set key = kind ~ 's' %}
+{%-   set sources = chrony.get(key) %}
+{%-   if sources is none %}
+{%-     set sources = {} %}
+{%-   elif sources is not mapping %}
+{{-     raise('chrony: ' ~ key ~ ' must be a mapping of <host>: <options>') }}
+{%-   endif %}
+{%-   for host in sources %}
+{%-     if host is not string or host | trim == '' or ' ' in host or '\t' in host %}
+{{-       raise('chrony: ' ~ key ~ ':' ~ host ~ ' is not a host name or address (quote numeric keys)') }}
+{%-     endif %}
+{%-   endfor %}
+{%-   for host in sources | list | sort if sources[host] is not sameas false %}
+{%-     set opts = sources[host] %}
+{%-     set where = key ~ ':' ~ host %}
+{%-     if opts is sameas true or opts is none or opts == '' %}
+{%-       set opts = [] %}
+{%-     elif opts is string %}
+{%-       set opts = [opts] %}
+{%-     elif opts is mapping or opts is number %}
+{{-       raise('chrony: ' ~ where ~ ' must be a list or a string of options, e.g. [iburst]') }}
+{%-     endif %}
+{%-     for opt in opts %}
+{%-       do check_value(where ~ '[' ~ loop.index0 ~ ']', opt) %}
+{%-     endfor %}
+{%-     do source_lines.append(([kind, host] + opts | map('string') | list) | join(' ')) %}
+{%-   endfor %}
+{%- endfor %}
+
+{#- without any source the clock drifts and nothing reports an error #}
+{%- if not source_lines and not options.get('refclock') and not options.get('sourcedir') %}
+{{-   raise('chrony: no time source left: set chrony:pools, servers or peers, or options:refclock or options:sourcedir') }}
+{%- endif %}
+
+{#- ---- chrony.conf --------------------------------------------------- #}
+{%- set lines = ['# Managed by Salt (chrony formula, pillar `chrony`). Do not edit.'] %}
+{%- do lines.extend(option_lines.head) %}
+{%- if source_lines %}
+{%-   do lines.extend(['', '# Time sources'] + source_lines) %}
+{%- endif %}
+{%- if option_lines.tail %}
+{%-   do lines.extend(['', '# Settings'] + option_lines.tail) %}
+{%- endif %}
+
+{%- do chrony.update({'lines': lines}) %}
