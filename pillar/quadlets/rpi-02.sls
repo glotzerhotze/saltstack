@@ -46,7 +46,7 @@
 {#- renovate: depName=docker.io/library/postgres #}
 {%- set netbox_postgres_version = '18.7-alpine' %}
 {#- renovate: depName=docker.io/valkey/valkey #}
-{%- set netbox_valkey_version = '9.2.1-alpine' %}
+{%- set netbox_valkey_version = '9.2.2-alpine' %}
 
 ---
 quadlets:
