@@ -34,7 +34,7 @@
 {#- op-connect: connect-sync uses the same tag as connect-api; 1Password
     releases both together. #}
 {#- renovate: depName=docker.io/1password/connect-api #}
-{%- set op_connect_version = '1.8.4' %}
+{%- set op_connect_version = '1.8.5' %}
 {#- netbox is disabled below. Its pod follows the docker-compose.yml of
     netbox-docker (release 5.1.2, postgres 18 and valkey 9.1); compare
     postgres and valkey with the compose file of the matching netbox-docker
