@@ -41,7 +41,7 @@
     release when raising netbox_version:
     https://github.com/netbox-community/netbox-docker/releases #}
 {#- renovate: depName=docker.io/netboxcommunity/netbox #}
-{%- set netbox_version = 'v4.7.6' %}
+{%- set netbox_version = 'v4.7.7' %}
 {#- A new major version needs a dump and restore (renovate.json blocks it) #}
 {#- renovate: depName=docker.io/library/postgres #}
 {%- set netbox_postgres_version = '18.7-alpine' %}
