@@ -21,6 +21,8 @@ menu/trixie.ipxe   netboot.xyz custom menu: one entry per host, builds the kerne
 assets/preseed/    preseed files and the scripts they run inside the installer
 assets/scripts/    post-install scripts, downloaded into the new system by late_command
 deploy.sh          copies assets/ (and bootstrap-salt.sh) to the netboot.xyz host
+build-iso.sh       builds a netinst ISO that installs one host without netboot.xyz
+iso/               build-iso.sh's downloads and ISOs (gitignored)
 ```
 
 ## How an install runs
@@ -40,10 +42,10 @@ deploy.sh          copies assets/ (and bootstrap-salt.sh) to the netboot.xyz hos
    asks critical questions, and the preseed answers all of them. It does
    the locale, mirror, user, clock, partitioning, base system, apt sources,
    packages and GRUB.
-5. **late_command** (`advanced.cfg`). It downloads the scripts from
-   `http://<http_server>/scripts/` into `/root/.config/` of the new system and
-   runs them there, including a Salt highstate (see
-   [Post-install](#post-install)).
+5. **late_command** (`advanced.cfg`). It installs the backports kernel,
+   then downloads the scripts from `http://<http_server>/scripts/` into
+   `/root/.config/` of the new system and runs them there, including a Salt
+   highstate (see [Post-install](#post-install)).
 6. **Network config.** The installer's own network step writes its config
    for the new system *after* `late_command` (see [Networking](#networking)).
 7. **Reboot.** The machine boots into the new system and waits for the LUKS
@@ -86,7 +88,7 @@ the menu refuses to boot the host.
 | Parameter | Read by |
 |---|---|
 | `priority=critical`, `vga`, `locale`, `auto-install/enable` | the installer |
-| `hostname`, `domain` | the installer, and `hostname.network.sh` (for dropbear's network config) |
+| `hostname`, `domain` | the installer, and `hostname.network.sh` (for dropbear's network config). The kernel also sets the system's host name from `hostname` |
 | `netcfg/choose_interface`, `netcfg/get_nameservers`, `partman-auto/disk`, `preseed/url` | the installer; parameters with a `/` become debconf answers |
 | `crypto_root_passwd` | `partitioning.crypto-password.sh` |
 | `http_server` | `late_command` |
@@ -94,7 +96,9 @@ the menu refuses to boot the host.
 
 Parameters without a `/` that the kernel doesn't know end up as environment
 variables in the installer, which is how `${crypto_root_passwd}` or
-`${net_ip_1}` reach the preseed commands and scripts.
+`${net_ip_1}` reach the preseed commands and scripts. `hostname` is not one
+of them: since Linux 5.19 the kernel uses it itself, so `hostname.network.sh`
+falls back to the `hostname` command.
 
 Nothing follows the `---` at the end of the kernel line. The installer
 copies parameters after `---` into the installed system's GRUB
@@ -125,7 +129,7 @@ next one with `preseed/include`, so the files load in this order:
 | `timezone.cfg` | UTC, NTP from `pool.ntp.org` |
 | `partitioning.uefi.cfg` | LUKS + LVM layout, see [Partitioning](#partitioning) |
 | `base.cfg` | defaults |
-| `apt.cfg` | `contrib`, `non-free`, security, updates and backports |
+| `apt.cfg` | `contrib`, `non-free`, security and updates; no backports (`late_command` adds them) |
 | `packages.cfg` | tasksel `standard`, `openssh-server build-essential dropbear-initramfs vlan lsb-release`, full upgrade, no popcon |
 | `bootloader.cfg`, `bootloader.other.cfg` | GRUB to the default device |
 | `finishing.cfg` | skip the "installation complete" message |
@@ -192,13 +196,24 @@ All file systems are ext4, mounted by UUID. There is no swap.
 ## Post-install
 
 `late_command` copies `/tmp/net_env.var` to `/etc/net_env.var` in the new
-system, where the scripts read the network values from. It then downloads
-the scripts from `assets/scripts/` (plus `bootstrap-salt.sh`) to
-`/root/.config/` and runs them in this order inside the new system:
+system, where the scripts read the network values from.
+
+It then installs the backports kernel. It writes
+`/etc/apt/sources.list.d/backports.list` with `<codename>-backports` from the
+installer's mirror (`mirror/codename`, `mirror/http/hostname` and
+`mirror/http/directory`; components `main contrib non-free
+non-free-firmware`), runs `apt-get update`, installs `linux-image-amd64` and
+`linux-headers-amd64` with `-t <codename>-backports` and runs `apt-get
+autoremove`. The highstate at the end replaces `backports.list` with the
+sources from `pillar/apt/common.sls`, whose `clean_sources_list_d` deletes
+every file it doesn't manage.
+
+Next it downloads the scripts from `assets/scripts/` (plus
+`bootstrap-salt.sh`) to `/root/.config/` and runs them in this order inside
+the new system:
 
 | Script | Does |
 |---|---|
-| `backports.sh` | installs the kernel and headers from trixie-backports |
 | `network.sh` | installs NetworkManager and writes its config, see [Networking](#networking) |
 | `lvm-delete.sh` | removes the `deleteme` LV and its `fstab` entry |
 | `ssh.sh` | adds the admin's public key to root's `authorized_keys` |
@@ -273,17 +288,79 @@ forwarding are off.
 scripts/netboot.xyz/deploy.sh
 ```
 
-- It copies `assets/*` with `rsync --delete` into the volume
-  `netbootxyz-assets` on `192.168.23.65`. A file deleted here also
-  disappears there.
+- It copies `assets/*` as root with `rsync --delete` into the volume
+  `netbootxyz-assets` on `192.168.23.66` (rpi-02), at
+  `/var/lib/containers/storage/volumes/netbootxyz-assets/_data/`. A file
+  deleted here also disappears there.
 - It copies `3pfs/salt-bootstrap/bootstrap-salt.sh` to `scripts/` in that
   volume.
 - The menu expects the files at `http://<http_server>/`
-  (`192.168.23.80`).
+  (`192.168.23.101`, the netbootxyz container on rpi-02, which serves that
+  volume).
 - `menu/trixie.ipxe` is **not** copied by `deploy.sh`.
 
 The installer kernel and initrd always come from `deb.debian.org`, so the
 host needs internet access while it installs.
+
+## Installing from an ISO
+
+For a host that can't boot netboot.xyz, or when the netboot.xyz host is
+down, `build-iso.sh` builds a USB stick image that installs one host from
+the menu:
+
+```sh
+scripts/netboot.xyz/build-iso.sh server-02     # or the node name, s02
+```
+
+It downloads the latest netinst ISO of `deb_release` from
+`cdimage.debian.org` into `iso/` (checked against `SHA512SUMS`, kept for the
+next run). It then writes `iso/<host>-debian-<version>-amd64-netinst.iso`
+(`-o <dir>` for another directory). Run it again after changing the menu,
+`assets/`, or `bootstrap-salt.sh`: the ISO holds copies of them.
+
+The install is the same as over the network, with these differences:
+
+| | Network install | ISO |
+|---|---|---|
+| Installer kernel and initrd | netboot images from `deb.debian.org` | the ISO's point release |
+| Preseed | `preseed/url` on `http_server` | `preseed/file=/cdrom/preseed/iso.cfg`, which loads `preseed.cfg` |
+| Installer network | DHCP, then the static address from `early_command` | static from the start, set by netcfg in `iso.cfg`; no DHCP needed |
+| Post-install scripts | `late_command` downloads them from `http_server` | `late_command` copies them from `/cdrom/scripts/` |
+| Host values | the menu at boot time | the menu when the ISO was built |
+
+The host still needs internet access (packages, backports, Salt) and the
+Salt master. Nothing comes from `http_server`.
+
+- **UEFI only.** The new entry, "Install `<host>` - ERASES its disk", is
+  first in the UEFI boot menu (`e` on it shows the kernel line with the disk
+  id). GRUB doesn't count down: press Enter to start. A stick that is still plugged in after the install's reboot
+  therefore can't reinstall the host. Booted in BIOS mode, the stick shows
+  Debian's unchanged menu.
+- **`iso.cfg`** is generated for the host. It sets the installer's static
+  address (`netcfg/disable_autoconfig`, `get_ipaddress`, `get_netmask`,
+  `get_gateway`, `get_nameservers`) and then includes `preseed.cfg`. The
+  nameservers are there rather than on the kernel line because netcfg wants
+  them separated by spaces: the comma-separated `di_nameservers` from the
+  menu would stop a static setup with "invalid IP address".
+- **`late_command`.** The script rewrites every
+  `in-target wget http://${http_server}/scripts/<name> -O /root/.config/<name>;`
+  in the ISO's copy of `advanced.cfg` to
+  `cp /cdrom/scripts/<name> /target/root/.config/<name>;`. If
+  `advanced.cfg` gets other lines than these, the build stops instead of
+  building an ISO that fetches from the network.
+- **`early_command`** still runs, but from the ISO that happens before
+  netcfg, often before the network driver is loaded. netcfg then flushes the
+  interface and sets the static address itself.
+
+Write the image to a USB stick (all data on it is lost). On macOS:
+
+```sh
+diskutil list                                  # find the stick, e.g. /dev/disk4
+diskutil unmountDisk /dev/disk4
+sudo dd if=scripts/netboot.xyz/iso/server-02-debian-13.8.0-amd64-netinst.iso of=/dev/rdisk4 bs=4m
+```
+
+On Linux, `dd if=<iso> of=/dev/sdX bs=4M conv=fsync`.
 
 ## Troubleshooting
 
@@ -300,6 +377,8 @@ During the install, Alt+F4 shows the installer log and Alt+F2 opens a shell
 | Unexpected layout (one big root, swap) | the disk is smaller than ~107 GB |
 | New system uses DHCP, `Wired connection 1` in `/etc/NetworkManager/system-connections/` | netcfg wrote its NetworkManager profile; check `netcfg/target_network_config` in `additional.cfg` |
 | No NetworkManager profile at all after the install | `network.sh` stopped early; look for its output in `/root/syslog.setup` |
+| `build-iso: can't rewrite late_command` | `advanced.cfg` fetches something other than `assets/scripts/` files with `in-target wget`; adjust the rewrite in `build-iso.sh` |
+| ISO: the installer asks to choose a network interface | `net_dev_<node>` doesn't exist on the machine; rebuild the ISO with the right name |
 
 After the install, `/root/syslog.setup` has the full installer log, including
 the output of the post-install scripts.
@@ -310,6 +389,9 @@ the output of the post-install scripts.
   shows them on screen as part of the kernel command line, and they are in
   `/proc/cmdline` during the install. They are not copied to the installed
   system's GRUB configuration.
+- **ISO images** from `build-iso.sh` contain the host's LUKS passphrase in
+  `/boot/grub/grub.cfg`, and `password.cfg`. They are written with mode
+  0600. Delete the image and wipe the stick after the install.
 - **Plain HTTP.** The preseed files and scripts are served over plain HTTP
   without authentication. Anyone on the network can read them, including
   the install user's password hash in `password.cfg`. Anyone who can answer

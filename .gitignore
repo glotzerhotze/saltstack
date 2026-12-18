@@ -4,3 +4,4 @@ config/onepassword.token
 .idea/
 test/out/
 report/
+scripts/netboot.xyz/iso/

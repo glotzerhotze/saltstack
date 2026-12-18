@@ -28,7 +28,9 @@ A `test=True` run shows only the chrony install, not that removal.
 2. `chrony_config` writes `config` (`root:root 0644`). Before the live
    file is replaced, `chronyd -p -f <new file>` parses it, together with
    whatever `confdir` and `include` pull in. A syntax error fails the state
-   and the old file stays.
+   and the old file stays. The candidate file is written to the directory
+   of `config` rather than `/tmp`, because Debian's AppArmor profile for
+   chronyd denies it everything outside its own directories, even as root.
 3. `chrony_service` keeps `service` running and enabled, and restarts it
    when the file changed (chronyd cannot reload `chrony.conf`).
 

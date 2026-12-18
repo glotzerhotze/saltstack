@@ -126,6 +126,15 @@ hosts:
         ipv6: 'fd42:ac1d:feed:1::6b'
         mac:  '02:ac:1d:fe:ed:6b'
 
+  server-02:
+    mgmt: {ipv4: 192.168.23.73}       # enp3s0, as in the netboot.xyz menu
+    shim: {ipv4: 192.168.23.173}
+    apps:
+      musicbrainz:
+        ipv4: 192.168.23.111
+        ipv6: 'fd42:ac1d:feed:1::6f'
+        mac:  '02:ac:1d:fe:ed:6f'
+
 # Resolvers every host uses (ipv4.dns), in order. Aliases of the Pi-hole
 # addresses above, so they have to stay below them.
 dns:

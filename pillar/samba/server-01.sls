@@ -12,7 +12,7 @@ samba:
       # The formula's defaults only render [global] and drop every other
       # section. List the share here so it is rendered, without also pulling
       # in the default [homes] and [printers] sections.
-      section_order: ['global', 'backups', 'docs', 'funstuff']
+      section_order: ['global', 'backups', 'docs', 'funstuff', 'music']
       include_unordered_sections: no
       include_skeleton: no
 
@@ -84,6 +84,22 @@ samba:
       funstuff:
         comment: "funstuff"
         path: /mnt/base/funstuff
+        browseable: "yes"
+        read only: "no"
+        valid users: tk
+        # Keep everything written over SMB owned by the restic account, so
+        # restic on the server and over the share see the same ownership.
+        force user: tk
+        force group: tk
+        create mask: "0660"
+        directory mask: "0770"
+        # Keep Finder's .DS_Store files out of the repository.
+        veto files: "/.DS_Store/"
+        delete veto files: "yes"
+
+      music:
+        comment: "music"
+        path: /mnt/base/archive-1/music
         browseable: "yes"
         read only: "no"
         valid users: tk

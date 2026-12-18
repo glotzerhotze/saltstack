@@ -232,8 +232,8 @@ write_environment:
           log /dev/log local1 notice
           log stdout format raw local0
           chroot /var/lib/haproxy
-          stats socket /run/haproxy/admin.sock mode 660 level admin
-          stats timeout 30s
+          #stats socket /run/haproxy/admin.sock mode 660 level admin
+          #stats timeout 30s
           # started as root (User=root in the quadlet) to bind 80/443 and read
           # the key, then switches to the image's unprivileged user
           user haproxy

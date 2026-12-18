@@ -67,6 +67,36 @@
       "enabled": false
     },
     {
+      "description": "MusicBrainz Server images are tagged like the musicbrainz-docker release they belong to, plus a build number: v-2026-12-03.0-build0.",
+      "matchPackageNames": ["docker.io/metabrainz/musicbrainz-docker-musicbrainz"],
+      "versioning": "regex:^v-(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})\\.(?<build>\\d+)-build(?<revision>\\d+)$"
+    },
+    {
+      "description": "The MusicBrainz database image is tagged <PostgreSQL major version>-build<n>.",
+      "matchPackageNames": ["docker.io/metabrainz/musicbrainz-docker-db"],
+      "versioning": "regex:^(?<major>\\d+)-build(?<minor>\\d+)$"
+    },
+    {
+      "description": "A new PostgreSQL major version needs an upgrade of the MusicBrainz database.",
+      "matchPackageNames": ["docker.io/metabrainz/musicbrainz-docker-db"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "metabrainz/python, the base of the MusicBrainz indexer image, is tagged <Python version>-<date>.",
+      "matchPackageNames": ["docker.io/metabrainz/python"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d{8})$"
+    },
+    {
+      "description": "The MusicBrainz images and the indexer's base image follow a musicbrainz-docker release.",
+      "matchFileNames": ["pillar/quadlets/server-02.sls"],
+      "matchPackageNames": ["docker.io/metabrainz/**"],
+      "groupName": "musicbrainz",
+      "prBodyNotes": [
+        "Compare the tags with the new musicbrainz-docker release before merging. If its build/sir/Dockerfile changed SIR_VERSION, raise musicbrainz_sir_release in pillar/quadlets/server-02.sls by hand: https://github.com/metabrainz/musicbrainz-docker/releases"
+      ]
+    },
+    {
       "description": "gotenberg: stay on 8.x. Raise the major version by hand after checking the gotenberg container's command-line flags in pillar/quadlets/server-01.sls.",
       "matchPackageNames": ["docker.io/gotenberg/gotenberg"],
       "allowedVersions": "<9"

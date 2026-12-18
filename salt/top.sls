@@ -30,3 +30,6 @@ base:
   'server-01':
     - restic.server
     - samba
+
+  'server-02':
+    - samba

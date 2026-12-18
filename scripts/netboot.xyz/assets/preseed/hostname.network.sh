@@ -23,5 +23,8 @@ echo "Start hostname.network.sh runscript" >> /var/log/syslog
   echo "export BC2=${net_bc_2}"
   echo "export DOMAIN=${domain}"
   echo "export BOOTSRV=${http_server}"
-  echo "export KERNEL_HOSTNAME=${hostname}"
+  ## Since Linux 5.19 the kernel takes hostname= from its command line and
+  ## sets the system's host name with it, so it no longer reaches the
+  ## installer as $hostname. Fall back to that host name.
+  echo "export KERNEL_HOSTNAME=${hostname:-$(hostname)}"
 } > /tmp/net_env.var
