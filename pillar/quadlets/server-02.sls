@@ -42,7 +42,7 @@
 {%- set musicbrainz_sir_release = '5.0.0-rc.3' %}
 {#- Upstream uses valkey:9-alpine; pinned like the other apps #}
 {#- renovate: depName=docker.io/valkey/valkey #}
-{%- set musicbrainz_valkey_version = '9.2.1-alpine' %}
+{%- set musicbrainz_valkey_version = '9.2.2-alpine' %}
 {#- haproxy serves the web server on port 80 #}
 {#- renovate: depName=docker.io/library/haproxy #}
 {%- set haproxy_version = '3.5.0' %}
