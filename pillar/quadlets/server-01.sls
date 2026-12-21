@@ -45,13 +45,13 @@
 {#- Immich release for server and machine-learning, which must match. Read
     the release notes before raising it: https://github.com/immich-app/immich/releases #}
 {#- renovate: depName=ghcr.io/immich-app/immich-server #}
-{%- set immich_version = 'v3.4.2' %}
+{%- set immich_version = 'v3.4.3' %}
 {#- valkey and postgres for immich: tag and digest from the upstream
     docker-compose.yml of that release, so update them together with
     immich_version:
     https://github.com/immich-app/immich/releases/download/<version>/docker-compose.yml #}
 {#- renovate: depName=docker.io/valkey/valkey #}
-{%- set immich_valkey_version = '9@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70' %}
+{%- set immich_valkey_version = '9@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91' %}
 {#- renovate: depName=ghcr.io/immich-app/postgres #}
 {%- set immich_postgres_version = '14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23' %}
 ---
