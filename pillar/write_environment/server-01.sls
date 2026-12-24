@@ -319,3 +319,52 @@ write_environment:
           # Immich server listens on port 2283. Replace host with your container
           # name / IP address.
           server immich1 127.0.0.1:2283 check inter 10s fall 3 rise 2
+
+  # haproxy in the navidrome pod (pillar/quadlets/server-01.sls): TLS on 443
+  # in front of the web UI and the Subsonic API the music apps use, plain
+  # http on 80 redirects to https. The certificate navidrome.pem and its key
+  # navidrome.pem.key are put into the same volume by the acme_sh formula
+  # (pillar/acme_sh/server-01.sls).
+  navidrome-haproxy:
+    enabled: true
+    path: /var/lib/containers/storage/volumes/navidrome-haproxy/_data/haproxy.cfg
+    createpath: true
+    owner: root
+    group: root
+    dir_mode: '0755'
+    file_mode: '0644'
+    config: |
+      # Mounted into the container at /usr/local/etc/haproxy/haproxy.cfg
+
+      global
+          log stdout format raw local0
+          # started as root (User=root in the quadlet) to bind 80/443 and read
+          # the key, then switches to the image's unprivileged user
+          user haproxy
+          group haproxy
+
+      defaults
+          mode http
+          log global
+          option httplog
+          option forwardfor
+          timeout connect 5s
+          timeout http-request 10s
+          # a paused player stops reading its stream; don't cut it off early
+          timeout client 1h
+          timeout server 1h
+
+      frontend http
+          # IPv4 and IPv6; only redirects, keeping host, path and query
+          bind [::]:80 v4v6
+          http-request redirect scheme https code 301
+
+      frontend https
+          # IPv4 and IPv6; the key is loaded from <crt>.key
+          bind [::]:443 v4v6 ssl crt /usr/local/etc/haproxy/navidrome.pem alpn h2,http/1.1
+          http-request set-header X-Forwarded-Proto https
+          default_backend navidrome
+
+      backend navidrome
+          # ND_ADDRESS=127.0.0.1, ND_PORT=4533 in the same pod
+          server navidrome 127.0.0.1:4533

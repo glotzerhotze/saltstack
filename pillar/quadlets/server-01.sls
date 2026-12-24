@@ -2,7 +2,8 @@
 # vim: ft=yaml
 #
 # Quadlets on server-01: the container registry (distribution), its docker
-# mirror, paperless-ngx, influxdb and immich on the shared macvlan network.
+# mirror, paperless-ngx, influxdb, immich and navidrome on the shared macvlan
+# network.
 # Schema: salt/quadlets/README.md
 # Addresses: pillar/ipam.yaml
 {%- from 'ipam.jinja' import ip, mac %}
@@ -54,6 +55,10 @@
 {%- set immich_valkey_version = '9@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91' %}
 {#- renovate: depName=ghcr.io/immich-app/postgres #}
 {%- set immich_postgres_version = '14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23' %}
+{#- Navidrome migrates its database at start; read the release notes before
+    raising it: https://github.com/navidrome/navidrome/releases #}
+{#- renovate: depName=docker.io/navidrome/navidrome #}
+{%- set navidrome_version = '0.65.0' %}
 ---
 quadlets:
   network:
@@ -382,7 +387,7 @@ quadlets:
         # TLS in front of influxd (web UI and API): port 443 (IPv4 and IPv6)
         # on the pod's address -> 127.0.0.1:8086; port 80 redirects to https.
         # haproxy.cfg and the certificate are in the haproxy volume.
-        influxdb-haproxy:
+        haproxy:
           description: InfluxDB HAProxy
           image: docker.io/library/haproxy:{{ haproxy_version }}
           # The image runs as the unprivileged user haproxy, which may not
@@ -534,6 +539,93 @@ quadlets:
         # haproxy.cfg and the certificate are in the haproxy volume.
         haproxy:
           description: Immich HAProxy
+          image: docker.io/library/haproxy:{{ haproxy_version }}
+          # The image runs as the unprivileged user haproxy, which may not
+          # bind ports 80 and 443. haproxy starts as root, binds the ports,
+          # reads the key and then switches to that user (user/group in
+          # haproxy.cfg).
+          user: root
+          volumes:
+            - volume: haproxy
+              target: /usr/local/etc/haproxy
+              options: [ro, Z]
+
+    # -> /etc/containers/systemd/navidrome/{navidrome.pod,
+    #      navidrome.container, navidrome-haproxy.container,
+    #      navidrome-{data,haproxy}.volume}
+    #    pod "navidrome" (navidrome-pod.service), containers navidrome /
+    #    navidrome-haproxy. haproxy reaches navidrome on 127.0.0.1:4533 in
+    #    the pod's network namespace.
+    #    Built from https://www.navidrome.org/docs/installation/podman/
+    #    First start: the web UI lets the first visitor create the admin
+    #    account, so open it right after the rollout.
+    navidrome:
+      description: Navidrome Pod
+      ip: {{ ip('hosts:server-01:apps:navidrome:ipv4') }}
+      # Pinned like the other apps (see pillar/ipam.yaml). Without it podman
+      # picks the first free address of the subnet, which a container on
+      # another host may already use.
+      ip6: {{ ip('hosts:server-01:apps:navidrome:ipv6') }}
+      mac: "{{ mac('hosts:server-01:apps:navidrome:mac') }}"
+      # podman volumes navidrome-data / -haproxy, on the host under
+      # /var/lib/containers/storage/volumes/navidrome-*/_data
+      volumes:
+        # database (users, playlists, play counts) and the image and
+        # transcoding caches
+        data:
+          Volume:
+            Driver: local
+            User: 1042                # tk, see user: below
+            Group: 1042
+            Label: app=navidrome
+        # haproxy.cfg (write_environment) and the TLS certificate (acme_sh),
+        # both written on the host and owned by root
+        haproxy:
+          Volume:
+            Driver: local
+            Label: app=navidrome
+      containers:
+        navidrome:
+          description: Navidrome
+          image: docker.io/navidrome/navidrome:{{ navidrome_version }}
+          # tk (pillar/users/tk.sls): the music share writes its files as tk
+          # with mode 0660 (pillar/samba/server-01.sls), so no other user can
+          # read them. Upstream's UserNS=keep-id is for rootless podman.
+          user: '1042'
+          group: '1042'
+          environment:
+            TZ: Europe/Berlin
+            # Only haproxy (same pod) talks to navidrome; the LAN gets TLS on
+            # 443 and no plain port 4533.
+            ND_ADDRESS: 127.0.0.1
+            ND_PORT: '4533'
+            # Public URL behind haproxy, for share links. The name must match
+            # the certificate (pillar/acme_sh/server-01.sls).
+            ND_BASEURL: https://navidrome.mgmt.gz.klessen.cloud
+            # No usage statistics to the Navidrome project
+            ND_ENABLEINSIGHTSCOLLECTOR: 'false'
+            # ND_EXTAUTH_TRUSTEDSOURCES stays unset, so the logs show
+            # haproxy's address. Trusting haproxy would show the client's,
+            # but also accept a login from any client that sends a
+            # Remote-User header.
+          volumes:
+            - volume: data
+              target: /data
+              options: Z
+            # The samba share "music", read-only. New files are picked up by
+            # navidrome's watcher. create: false, so a missing disk stops the
+            # container instead of showing an empty library. Lowercase z: the
+            # directory is shared with samba.
+            - source: /mnt/base/archive-1/music
+              target: /music
+              options: [ro, z]
+              create: false
+
+        # TLS in front of the web UI and the Subsonic API: port 443 (IPv4 and
+        # IPv6) on the pod's address -> 127.0.0.1:4533; port 80 redirects to
+        # https. haproxy.cfg and the certificate are in the haproxy volume.
+        haproxy:
+          description: Navidrome HAProxy
           image: docker.io/library/haproxy:{{ haproxy_version }}
           # The image runs as the unprivileged user haproxy, which may not
           # bind ports 80 and 443. haproxy starts as root, binds the ports,

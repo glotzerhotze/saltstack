@@ -79,6 +79,7 @@ IMAGES = {
     "paperless-ngx/paperless-ngx": dict(name="Paperless-ngx", ui="/"),
     "library/influxdb": dict(name="InfluxDB", ui="/"),
     "immich-app/immich-server": dict(name="Immich", ui="/"),
+    "navidrome/navidrome": dict(name="Navidrome", ui="/", access="Subsonic API for music apps at the same URL"),
     "netboxcommunity/netbox": dict(name="NetBox", ui="/"),
     "metabrainz/musicbrainz-docker-musicbrainz": dict(name="MusicBrainz", ui="http://{ip}/",
                                                       access="Web server also on port 5000"),

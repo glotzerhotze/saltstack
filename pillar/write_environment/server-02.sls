@@ -38,7 +38,7 @@ write_environment:
   # `systemctl restart musicbrainz-haproxy`.
   musicbrainz-haproxy:
     enabled: true
-    path: /var/lib/containers/storage/volumes/musicbrainz-haproxy/_data/haproxy.cfg
+    path: /mnt/archive-1/stuff/musicbrainz/haproxy/haproxy.cfg
     createpath: true
     owner: root
     group: root
@@ -231,5 +231,5 @@ write_environment:
       podman run --rm --interactive $tty \
         --pod musicbrainz \
         --env-file "$env" \
-        --volume musicbrainz-dbdump:/media/dbdump \
+        --volume /mnt/archive-1/stuff/musicbrainz/dbdump:/media/dbdump \
         "$image" "$@"

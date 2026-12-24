@@ -75,13 +75,12 @@ quadlets:
   apps:
     # -> /etc/containers/systemd/musicbrainz/{musicbrainz.pod,
     #      musicbrainz.container,
-    #      musicbrainz-{db,valkey,search,indexer,haproxy}.container,
-    #      musicbrainz-{pgdata,dbdump,solrdata,solrdump,haproxy}.volume}
+    #      musicbrainz-{db,valkey,search,indexer,haproxy}.container}
     # -> /etc/systemd/system/musicbrainz-indexer-build.service, and with
     #    replication on musicbrainz-replication.{service,timer}
     #    pod "musicbrainz" (musicbrainz-pod.service), containers musicbrainz
     #    (musicbrainz.service, the web server) / -db / -valkey / -search /
-    #    -indexer / -haproxy. Containers, volumes and services keep the
+    #    -indexer / -haproxy. Containers and services keep the
     #    names of the standalone quadlet setup. The containers share the
     #    pod's network namespace. The names they use for each other in
     #    Compose (db, search, valkey) point to 127.0.0.1 in the pod, so the
@@ -117,10 +116,9 @@ quadlets:
     #      apply. Then catch up right away:
     #        systemctl start musicbrainz-replication
     #
-    # Never run `podman volume prune` or `podman system prune --volumes`
-    # while the services are stopped. Quadlet removes the containers when
-    # they stop, so podman sees musicbrainz-pgdata as unused and deletes it.
-    # To free space, run `podman image prune --all` while they are running.
+    # To free space, run `podman image prune --all` while the services are
+    # running: Quadlet removes the containers when they stop, so podman then
+    # sees their images as unused.
     musicbrainz:
       description: MusicBrainz mirror
       ip: {{ ip('hosts:server-02:apps:musicbrainz:ipv4') }}
@@ -140,28 +138,16 @@ quadlets:
           # so it is set here and not on the db container. Upstream gives
           # postgres shm_size: 2g.
           - --shm-size=2g
-      # podman volumes musicbrainz-pgdata / -dbdump / -solrdata / -solrdump /
-      # -haproxy, on the host under
-      # /var/lib/containers/storage/volumes/musicbrainz-*/_data. The images
-      # set up their own ownership.
-      volumes:
-        # postgres data directory
-        pgdata:
-          Volume: &musicbrainz_volume
-            Label: app=musicbrainz
-        # the database dumps createdb.sh downloads
-        dbdump:
-          Volume: *musicbrainz_volume
-        # the search indexes
-        solrdata:
-          Volume: *musicbrainz_volume
-        # search index backups (fetch-backup-archives)
-        solrdump:
-          Volume: *musicbrainz_volume
-        # haproxy.cfg (write_environment), written on the host and owned by
-        # root
-        haproxy:
-          Volume: *musicbrainz_volume
+      # No podman volumes: all data is in host directories below
+      # /mnt/archive-1/stuff/musicbrainz, bind-mounted by the containers:
+      #   pgdata    postgres data directory
+      #   dbdump    the database dumps createdb.sh downloads
+      #   solrdata  the search indexes
+      #   solrdump  search index backups (fetch-backup-archives)
+      #   haproxy   haproxy.cfg (write_environment)
+      # Quadlet adds RequiresMountsFor= for them. Podman does not copy the
+      # image's ownership to a bind mount as it does to a new volume, so the
+      # Solr directories set it here; postgres sets up its own.
 {%- if musicbrainz_replication %}
       # podman secret "musicbrainz-access-token", created on the host by the
       # formula: the MetaBrainz access token replication.sh sends
@@ -231,7 +217,7 @@ quadlets:
             POSTGRES_USER: musicbrainz
             POSTGRES_PASSWORD: musicbrainz
           volumes:
-            - volume: pgdata
+            - source: /mnt/archive-1/stuff/musicbrainz/pgdata
               target: /var/lib/postgresql
           Container:
             # Compose allows 10 seconds. A longer limit lets postgres finish
@@ -257,8 +243,8 @@ quadlets:
           environment:
             LOG4J_FORMAT_MSG_NO_LOOKUPS: 'true'
             # Raise this if the host has the memory, e.g. 4g
-            SOLR_HEAP: 2g
-            # SolrCloud stores its own address in the solrdata volume, by
+            SOLR_HEAP: 4g
+            # SolrCloud stores its own address in the solrdata directory, by
             # default the container's IP, which is new at every start. Use
             # the fixed name search (127.0.0.1 in the pod). From Solr 10 on,
             # the variable is SOLR_HOST_ADVERTISE.
@@ -267,11 +253,18 @@ quadlets:
             # address is reachable from the LAN. The image sets 0.0.0.0.
             SOLR_JETTY_HOST: 127.0.0.1
           volumes:
-            - volume: solrdata
+            - source: /mnt/archive-1/stuff/musicbrainz/solrdata
               target: /var/solr
-            - volume: solrdump
+              # the image's user solr, which can't fix the ownership itself
+              user: 8983
+              group: root
+              mode: '0770'
+            - source: /mnt/archive-1/stuff/musicbrainz/solrdump
               target: /var/cache/musicbrainz/solr-backups
-            - volume: dbdump
+              user: 8983
+              group: root
+              mode: '0770'
+            - source: /mnt/archive-1/stuff/musicbrainz/dbdump
               target: /media/dbdump
               options: ro
           Service:
@@ -301,10 +294,9 @@ quadlets:
             # import with `mb-run createdb.sh -sample -fetch`
             #MUSICBRAINZ_STANDALONE_SERVER: '1'
           # Upstream's solrdump mount is left out on purpose. Nothing in this
-          # image uses it, and under Podman it changes the volume's owner, so
-          # Solr could no longer download its backups.
+          # image uses it.
           volumes:
-            - volume: dbdump
+            - source: /mnt/archive-1/stuff/musicbrainz/dbdump
               target: /media/dbdump
 {%- if musicbrainz_replication %}
           Container:
@@ -350,7 +342,7 @@ quadlets:
             SuccessExitStatus: 137 143
 
         # Port 80 (IPv4 and IPv6) on the pod's address -> 127.0.0.1:5000. No
-        # TLS. haproxy.cfg is in the haproxy volume.
+        # TLS. haproxy.cfg is in the haproxy directory.
         haproxy:
           description: MusicBrainz HAProxy
           image: docker.io/library/haproxy:{{ haproxy_version }}
@@ -359,6 +351,6 @@ quadlets:
           # switches to that user (user/group in haproxy.cfg).
           user: root
           volumes:
-            - volume: haproxy
+            - source: /mnt/archive-1/stuff/musicbrainz/haproxy
               target: /usr/local/etc/haproxy
               options: [ro, Z]

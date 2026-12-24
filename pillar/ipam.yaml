@@ -125,6 +125,10 @@ hosts:
         ipv4: 192.168.23.107
         ipv6: 'fd42:ac1d:feed:1::6b'
         mac:  '02:ac:1d:fe:ed:6b'
+      navidrome:
+        ipv4: 192.168.23.112
+        ipv6: 'fd42:ac1d:feed:1::70'
+        mac:  '02:ac:1d:fe:ed:70'
 
   server-02:
     mgmt: {ipv4: 192.168.23.73}       # enp3s0, as in the netboot.xyz menu

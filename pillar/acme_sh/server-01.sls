@@ -69,3 +69,14 @@ acme_sh:
         ca: null
       # haproxy reads the certificate only at start
       reload_cmd: systemctl try-restart immich-haproxy.service
+    # Navidrome web UI and Subsonic API, served by haproxy in the navidrome
+    # pod, which loads the key from <crt>.key next to the certificate
+    navidrome.mgmt.gz.klessen.cloud:
+     # absolute paths are used as given; null skips a file
+      files:
+        key: /var/lib/containers/storage/volumes/navidrome-haproxy/_data/navidrome.pem.key
+        fullchain: /var/lib/containers/storage/volumes/navidrome-haproxy/_data/navidrome.pem
+        cert: null
+        ca: null
+      # haproxy reads the certificate only at start
+      reload_cmd: systemctl try-restart navidrome-haproxy.service
