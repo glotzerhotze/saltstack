@@ -29,6 +29,7 @@ base:
     - restic.{{ short_name }}
     - samba.{{ short_name }}
     - telegraf.linux-template
+    - sysctl.common
     # Don't fail the pillar render if one of the files above doesn't exist
     - ignore_missing: True
 

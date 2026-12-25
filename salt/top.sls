@@ -26,6 +26,7 @@ base:
     - quadlets
     - restic.client
     - telegraf.agent
+    - sysctl
 
   'server-01':
     - restic.server
