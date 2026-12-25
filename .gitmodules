@@ -28,3 +28,6 @@
 [submodule "3pfs/telegraf-formula"]
 	path = 3pfs/telegraf-formula
 	url = git@github.com:greenaar/telegraf-formula.git
+[submodule "3pfs/sysctl-formula"]
+	path = 3pfs/sysctl-formula
+	url = git@github.com:greenaar/sysctl-formula.git
