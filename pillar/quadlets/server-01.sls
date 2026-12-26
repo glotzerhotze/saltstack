@@ -46,13 +46,16 @@
 {#- Immich release for server and machine-learning, which must match. Read
     the release notes before raising it: https://github.com/immich-app/immich/releases #}
 {#- renovate: depName=ghcr.io/immich-app/immich-server #}
-{%- set immich_version = 'v3.4.3' %}
+{%- set immich_version = 'v4.0.1' %}
 {#- valkey and postgres for immich: tag and digest from the upstream
     docker-compose.yml of that release, so update them together with
     immich_version:
     https://github.com/immich-app/immich/releases/download/<version>/docker-compose.yml #}
 {#- renovate: depName=docker.io/valkey/valkey #}
-{%- set immich_valkey_version = '9@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91' %}
+{%- set immich_valkey_version = '9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7' %}
+{#- Still PostgreSQL 14, which Immich v4 supports; upstream's compose file
+    has 19. Moving there needs one start with the "-upgrade" image first:
+    https://immich.app/blog/v4-migration #}
 {#- renovate: depName=ghcr.io/immich-app/postgres #}
 {%- set immich_postgres_version = '14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23' %}
 {#- Navidrome migrates its database at start; read the release notes before
@@ -402,7 +405,7 @@ quadlets:
 
     # -> /etc/containers/systemd/immich/{immich.pod,
     #      immich-{server,machine-learning,redis,database,haproxy}.container,
-    #      immich-{library,postgres,model-cache,haproxy}.volume}
+    #      immich-{library,cache,postgres,model-cache,haproxy}.volume}
     #    pod "immich" (immich-pod.service), containers immich-server /
     #    -machine-learning / -redis / -database / -haproxy. They share the
     #    pod's network namespace, so the server reaches postgres, valkey and
@@ -423,7 +426,8 @@ quadlets:
         # it is set here and not on the database container. Upstream gives
         # postgres shm_size: 128mb.
         PodmanArgs: --shm-size=128m
-      # podman volumes immich-library / -postgres / -model-cache / -haproxy,
+      # podman volumes immich-library / -cache / -postgres / -model-cache /
+      # -haproxy,
       # on the host under /var/lib/containers/storage/volumes/immich-*/_data.
       # The images run as root and set up their own ownership.
       volumes:
@@ -433,6 +437,9 @@ quadlets:
           Volume: &immich_volume
             Driver: local
             Label: app=immich
+        # data the server can download again (new in v4); on fast storage
+        cache:
+          Volume: *immich_volume
         # postgres data directory; must not be on a network share
         postgres:
           Volume: *immich_volume
@@ -466,7 +473,7 @@ quadlets:
             DB_USERNAME: postgres
             DB_DATABASE_NAME: immich
             REDIS_HOSTNAME: 127.0.0.1
-            IMMICH_MACHINE_LEARNING_URL: http://127.0.0.1:3003
+            IMMICH_CONFIG_MACHINE_LEARNING_URLS: http://127.0.0.1:3003
             # haproxy, so the logs and sessions show the client's address
             IMMICH_TRUSTED_PROXIES: 127.0.0.1
           Container:
@@ -478,6 +485,9 @@ quadlets:
           volumes:
             - source: /mnt/base/archive-2/immich
               target: /data
+              options: Z
+            - volume: cache
+              target: /cache
               options: Z
             - /etc/localtime:/etc/localtime:ro
           Unit:
@@ -496,6 +506,9 @@ quadlets:
             TZ: Europe/Berlin
             # only the server (same pod) uses it
             IMMICH_HOST: 127.0.0.1
+            # Keep the model exports used so far; v4 defaults to v2, which
+            # downloads new ones.
+            MACHINE_LEARNING_MODEL_REVISION: main
           volumes:
             - volume: model-cache
               target: /cache
