@@ -5,7 +5,8 @@
 #
 # Find stable disk names with:   ls -l /dev/disk/by-id/
 # Prefer the ata-/nvme-/scsi- names that include the serial number; avoid
-# the -partN entries (this formula encrypts whole disks).
+# the -partN entries (this formula encrypts whole disks). An existing LUKS
+# container, also one on a partition, can be given as UUID=... instead.
 #
 # Keep `key` values out of plain-text pillar: use the GPG renderer
 # (#!yaml|gpg) or another secrets backend.
@@ -55,6 +56,15 @@ luks_lvm:
       fs: xfs
       mountpoint: /mnt/archive
       opts: defaults,nofail,noatime,x-systemd.device-timeout=10s
+
+    # 4) An existing LUKS container by its UUID (`cryptsetup luksUUID <dev>` or
+    #    `blkid`), on a whole disk or a partition. Never formatted, and the
+    #    UUID is what ends up in /etc/crypttab.
+    crypt_uuid:
+      disk: UUID=01234567-89ab-cdef-0123-456789abcdef
+      keyfile: /root/.cryptkey-01234567
+      fs: ext4
+      mountpoint: /mnt/by-uuid
 
   # --- Volume groups and logical volumes -------------------------------------
   vgs:

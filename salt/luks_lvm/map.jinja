@@ -4,7 +4,7 @@
     Loads defaults.yaml, merges the `luks_lvm` pillar over it, validates it
     and normalises it into the structure the state files consume:
 
-      luks_lvm.devices  name -> {disk, mapper, keyfile, key_managed, vg, ...}
+      luks_lvm.devices  name -> {disk, source, by_uuid, mapper, keyfile, key_managed, vg, ...}
       luks_lvm.vgs      vg   -> {devices: [names], lvs: [ {...}, ... ]}
       luks_lvm.mounts   [ {id, device, fs, mountpoint, opts, req_mod, req_id, parents}, ... ]
       luks_lvm.pkgs     packages to install
@@ -32,8 +32,18 @@
 {%-   if not raw.get("disk") %}
 {{-     raise("luks_lvm: device '" ~ name ~ "' has no 'disk' set") }}
 {%-   endif %}
-{%-   if not raw.disk.startswith("/dev/disk/by-id/") %}
-{{-     raise("luks_lvm: device '" ~ name ~ "': disk must be a /dev/disk/by-id/ path, got '" ~ raw.disk ~ "'") }}
+{#-   UUID=<uuid> names an existing LUKS container (whole disk or partition).
+      `source` is what crypttab gets, `disk` the path the commands use. #}
+{%-   set by_uuid = raw.disk.startswith("UUID=") %}
+{%-   if by_uuid %}
+{%-     if not raw.disk | regex_match("^UUID=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$") %}
+{{-       raise("luks_lvm: device '" ~ name ~ "': '" ~ raw.disk ~ "' is not a valid LUKS UUID (lowercase, as printed by cryptsetup luksUUID)") }}
+{%-     endif %}
+{%-     set disk = "/dev/disk/by-uuid/" ~ raw.disk[5:] %}
+{%-   elif raw.disk.startswith("/dev/disk/by-id/") %}
+{%-     set disk = raw.disk %}
+{%-   else %}
+{{-     raise("luks_lvm: device '" ~ name ~ "': disk must be a /dev/disk/by-id/ path or UUID=<luks uuid>, got '" ~ raw.disk ~ "'") }}
 {%-   endif %}
 {%-   if raw.get("vg") and raw.get("mountpoint") %}
 {{-     raise("luks_lvm: device '" ~ name ~ "' sets both 'vg' and 'mountpoint'; use one (LVM inside LUKS, or a filesystem directly inside LUKS)") }}
@@ -65,7 +75,9 @@
 
 {%-   do devices.update({name: {
         "name": name,
-        "disk": raw.disk,
+        "disk": disk,
+        "source": raw.disk,
+        "by_uuid": by_uuid,
         "mapper": "/dev/mapper/" ~ name,
         "keyfile": keyfile,
         "key_managed": key_managed,

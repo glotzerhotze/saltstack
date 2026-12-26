@@ -1,7 +1,8 @@
 # luks_lvm formula
 
 Salt formula for LVM on LUKS on Debian 13 (trixie). Disks are identified by
-`/dev/disk/by-id/...` in pillar. Every disk gets its own LUKS2 container;
+`/dev/disk/by-id/...` in pillar, existing LUKS containers optionally by
+`UUID=...`. Every disk gets its own LUKS2 container;
 LVM sits on top, and LVs are formatted and mounted where the pillar says.
 
 Disks that are **already LUKS** are never reformatted: they are unlocked with
@@ -15,6 +16,13 @@ mountpoints.
 | Blank (no signature at all)                  | `luksFormat` (LUKS2) → unlock → PV/VG/LVs → mkfs → mount               |
 | Already LUKS                                 | unlock → use existing PV/VG/LVs/filesystem → mount                     |
 | Anything else (filesystem, partition table…) | **state fails**, nothing touched. Run `wipefs -a <disk>` yourself first |
+
+A device given as `UUID=<luks uuid>` must already be LUKS. It may sit on a
+partition, no format state is rendered for it, and `/etc/crypttab` gets the
+`UUID=...` form. The state fails if no such container is attached.
+
+An existing crypttab entry that differs from the wanted one only in
+whitespace is left as it is.
 
 Inside an unlocked container the same rule applies one level down:
 
@@ -72,7 +80,7 @@ and the crypttab name.
 
 | Key                | Required | Meaning                                                                     |
 |--------------------|----------|-----------------------------------------------------------------------------|
-| `disk`             | yes      | `/dev/disk/by-id/...` path (other paths are rejected)                       |
+| `disk`             | yes      | `/dev/disk/by-id/...` path, or `UUID=<luks uuid>` for an existing container |
 | `key`              | one of   | Secret; written to `<keydir>/<name>.key` (0400, no trailing newline)        |
 | `keyfile`          | one of   | Existing key file on the minion (or the path to write `key` to)             |
 | `vg`               | –        | Use the container as an LVM PV in this VG                                   |
@@ -94,7 +102,7 @@ and the crypttab name.
 | `mkfs_opts`        | Extra mkfs options                                                   |
 | `resizefs`         | Grow the fs with the LV (default `true`; set `false` for btrfs)      |
 
-Pillar mistakes (non-by-id path, `vg` together with `mountpoint`, missing
+Pillar mistakes (disk neither a by-id path nor a UUID, `vg` together with `mountpoint`, missing
 key, VG with no device, `size` together with `extents`, duplicate
 mountpoint) stop rendering with a message before anything runs.
 
