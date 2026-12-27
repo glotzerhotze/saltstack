@@ -18,14 +18,4 @@ acme_sh:
     env:
       GANDI_LIVEDNS_TOKEN: {{ salt['onepassword.read']('op://infra/gandi/token') | yaml_squote }}
 
-  certificates:
-
-    # Moved to rpi-02 with Pi-hole. absent: true removes it from acme.sh
-    # here, so rpi-03 stops renewing it; delete the entry once applied.
-    ph-02.mgmt.gz.klessen.cloud:
-      absent: true
-      files:
-        key: null
-        cert: null
-        ca: null
-        fullchain: null
+  certificates: {}
