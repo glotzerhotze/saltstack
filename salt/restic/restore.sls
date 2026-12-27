@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 # vim: ft=sls
 #
-# Restores a snapshot of this host's repository. Not part of the highstate:
+# Restores a snapshot of this host's repository, or of another machine's
+# (restic:restore:from, see source.jinja). Not part of the highstate:
 # apply it on purpose and pass the details as command-line pillar, e.g.
 #   salt <minion> state.apply restic.restore pillar='{"restic": {"restore": {"target": "/var/tmp/restore"}}}'
 #
@@ -11,6 +12,7 @@
 # (like restic.report). Needs restic 0.17 or newer.
 {%- set tplroot = tpldir.split('/')[0] %}
 {%- from tplroot ~ "/map.jinja" import restic with context %}
+{%- from tplroot ~ "/source.jinja" import source with context %}
 {%- set r = restic.restore %}
 {%- set snapshot = r.snapshot | string %}
 
@@ -26,7 +28,7 @@
 {%-   endif %}
 {%- endfor %}
 
-{%- set cmd = [restic.wrapper, 'restore', snapshot, '--target', r.target] %}
+{%- set cmd = [restic.wrapper] + source.args + ['restore', snapshot, '--target', r.target] %}
 {%- for pattern in r.include %}
 {%-   do cmd.append('--include=' ~ pattern) %}
 {%- endfor %}
@@ -47,5 +49,8 @@ restic-restore:
   cmd.run:
     - name: {{ cmd | map('quote') | join(' ') | json }}
     - cwd: /
+{%- if source.foreign %}
+    - stdin: {{ source.password | json }}
+{%- endif %}
     - require:
       - cmd: restic-repo-init

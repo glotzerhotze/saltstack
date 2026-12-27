@@ -58,9 +58,10 @@ hosts:
     surfer: {ipv4: 192.168.42.66}
     shim:   {ipv4: 192.168.23.166}
     apps:
-      pihole:                         # reserved, the app is commented out
-        ipv4: 192.168.23.32
-        mac:  '02:ac:1d:fe:ed:20'
+      pihole:
+        ipv4: &pihole_02 192.168.23.33
+        ipv6: 'fd42:ac1d:feed:1::21'
+        mac:  '02:ac:1d:fe:ed:21'
       unbound:
         ipv4: 192.168.23.100
         ipv6: 'fd42:ac1d:feed:1::64'
@@ -91,10 +92,6 @@ hosts:
     surfer: {ipv4: 192.168.42.67}
     shim:   {ipv4: 192.168.23.167}
     apps:
-      pihole:
-        ipv4: &pihole_02 192.168.23.33
-        ipv6: 'fd42:ac1d:feed:1::21'
-        mac:  '02:ac:1d:fe:ed:21'
       unbound:
         ipv4: 192.168.23.99
         ipv6: 'fd42:ac1d:feed:1::63'

@@ -52,5 +52,6 @@ nm_connections:
         ipv4.address1: {{ ip('hosts:rpi-02:shim:ipv4') }}/32
         ipv4.route1: {{ ip('hosts:rpi-02:apps:unbound:ipv4') }}/32
         ipv4.route2: {{ ip('hosts:rpi-02:apps:ansible-controller:ipv4') }}/32  # Ansible control node
+        ipv4.route3: {{ ip('hosts:rpi-02:apps:pihole:ipv4') }}/32  # ph-02, a resolver of this host
         ipv6.method: auto
         ipv6.addr-gen-mode: default

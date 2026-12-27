@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # vim: ft=yaml
 #
-# Quadlets on rpi-03: Pi-hole and Unbound on the shared macvlan network.
+# Quadlets on rpi-03: Unbound on the shared macvlan network.
 # Schema: salt/quadlets/README.md
 # Addresses: pillar/ipam.yaml
 {%- from 'ipam.jinja' import ip, mac %}
@@ -12,8 +12,6 @@
     raise a version here to upgrade. podman auto-update
     (container_defaults: auto_update: registry) only looks for a newer image
     under the same tag, so it only picks up rebuilds of the pinned version. #}
-{#- renovate: depName=docker.io/pihole/pihole #}
-{%- set pihole_version = '2026.11.0' %}
 {#- renovate: depName=docker.io/klutchell/unbound #}
 {%- set unbound_version = 'v1.26.3' %}
 ---
@@ -37,58 +35,6 @@ quadlets:
     auto_update: registry         # pairs with podman-auto-update.timer
 
   apps:
-    pihole:
-      description: Pi-hole DNS
-      hostname: pihole-02
-      ip: {{ ip('hosts:rpi-03:apps:pihole:ipv4') }}
-      ip6: {{ ip('hosts:rpi-03:apps:pihole:ipv6') }}
-      mac: "{{ mac('hosts:rpi-03:apps:pihole:mac') }}"
-      # podman volumes pihole-etc / pihole-dnsmasq / pihole-logs
-      volumes:
-        etc:
-          Volume: &pihole_volume
-            User: 1000
-            Group: 1000
-            Label: app=pihole
-        dnsmasq:
-          Volume: *pihole_volume
-        logs:
-          Volume: *pihole_volume
-      # podman secret "pihole", created on the host by the formula
-      secrets:
-        pihole: {{ salt['onepassword.read']('op://infra/pihole/password') | yaml_dquote }}
-      containers:
-        pihole:
-          image: docker.io/pihole/pihole:{{ pihole_version }}
-          environment:
-            TZ: Europe/Berlin
-            # name on the Let's Encrypt certificate in /etc/pihole/tls.pem
-            # (acme_sh/rpi-03.sls); validity 0 keeps FTL from replacing it
-            # with a self-signed one
-            FTLCONF_webserver_domain: ph-02.mgmt.gz.klessen.cloud
-            FTLCONF_webserver_tls_validity: '0'
-          volumes:
-            - volume: etc
-              target: /etc/pihole
-              options: Z
-            - volume: dnsmasq
-              target: /etc/dnsmasq.d
-              options: Z
-            - volume: logs
-              target: /var/log/pihole
-              options: Z
-          Container:
-            AddCapability: [CAP_NET_BIND_SERVICE, CAP_NET_RAW, CAP_NET_ADMIN, CAP_SYS_NICE, CAP_CHOWN, CAP_SYS_TIME]
-            # web UI / API password from the app secret above
-            Secret: pihole,type=env,target=FTLCONF_webserver_api_password
-            # Has no effect on macvlan (the container answers on its own IP);
-            # kept from the original unit.
-            PublishPort:
-              - 53:53/tcp
-              - 53:53/udp
-              - 80:80/tcp
-              - 443:443/tcp
-
     # -> /etc/containers/systemd/unbound/{unbound.container,unbound-etc.volume}
     #    unbound.service, container "unbound"
     # -> /etc/systemd/system/unbound-root-hints.{service,timer}

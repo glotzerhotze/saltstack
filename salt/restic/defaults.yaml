@@ -142,9 +142,19 @@ restic:
     # Appended to heartbeat_url when a run fails. Empty = don't report failures.
     heartbeat_fail_suffix: /fail
 
-  # Used by restic.restore, which only runs when applied explicitly. Pass
+  # Used by restic.restore, which only runs when applied explicitly, and
+  # `from` / `sources` also by restic.report. Except for `sources`, pass
   # these as command-line pillar instead of keeping them in pillar files.
   restore:
+    # Minion id of the machine whose backup is restored. Empty = this host.
+    from: ''
+    # Machines this host may restore from, with the password of each one's
+    # repository. Unlike the other options this belongs in the pillar file of
+    # the host that restores: a host listed here can read those backups.
+    #   rpi-01:
+    #     password: ...
+    #     repository: ''   # empty = sftp:<alias>:<repo_base>/<minion id>
+    sources: {}
     # Snapshot ID, `latest`, or `<snapshot>:<subfolder>` to restore only that
     # folder (its contents land directly in `target`). Quote IDs, so YAML
     # does not read an all-digit ID as a number.

@@ -41,6 +41,11 @@ restic:
       randomized_delay: 1h
 
   restore:
+    # another machine's repository, opened with that machine's password
+    from: other-host
+    sources:
+      other-host:
+        password: placeholder-source-password
     snapshot: latest
     target: /var/tmp/restore
     include:

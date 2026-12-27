@@ -1,0 +1,44 @@
+{#- -*- coding: utf-8 -*- #}
+{#- vim: ft=jinja #}
+{#-
+  Which repository restic.restore and restic.report read from.
+
+  `restic:restore:from` names the machine (minion id) whose backup is wanted.
+  Empty, or this host's own id, means this host's repository. For any other
+  machine its password must be in `restic:restore:sources`, because every
+  machine encrypts its repository with its own password.
+
+  Sets `source`:
+    foreign   true when the repository belongs to another machine
+    args      restic options that select the repository; they win over the
+              RESTIC_* variables which restic-repo reads from restic.env
+    password  goes to restic's stdin, so it is neither on the command line
+              nor on this host's disk. Reading /dev/stdin needs root (no runas).
+-#}
+{%- set tplroot = tpldir.split('/')[0] %}
+{%- from tplroot ~ '/map.jinja' import restic with context %}
+{%- set from = restic.restore.from %}
+{%- set source = {'foreign': false, 'args': [], 'password': ''} %}
+
+{%- if from is not string %}
+{{ raise('restic: restic:restore:from must be a minion id (a string)') }}
+{%- endif %}
+{%- if from and from != grains['id'] %}
+{%-   if from.startswith('.') or '/' in from %}
+{{ raise('restic: restic:restore:from must be a minion id, got "' ~ from ~ '"') }}
+{%-   endif %}
+{%-   set sources = restic.restore.sources %}
+{%-   if sources is not mapping or sources.get(from) is not mapping or not sources[from].get('password') %}
+{{ raise('restic: no password for the backups of "' ~ from ~ '": set restic:restore:sources:' ~ from ~ ':password in the pillar of ' ~ grains['id']) }}
+{%-   endif %}
+{%-   set repo = sources[from].get('repository') %}
+{%-   if not repo and not restic.uses_default_sftp %}
+{{ raise('restic: restic:client:repository is set, so restic:restore:sources:' ~ from ~ ':repository is needed too') }}
+{%-   endif %}
+{%-   set repo = repo or 'sftp:' ~ restic.client.sftp.alias ~ ':' ~ restic.repo_base ~ '/' ~ from %}
+{%-   do source.update({
+        'foreign': true,
+        'args': ['--repo', repo, '--password-file', '/dev/stdin'],
+        'password': sources[from].password | string,
+      }) %}
+{%- endif %}

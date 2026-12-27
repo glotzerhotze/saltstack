@@ -100,6 +100,14 @@ restic:
     # it per minion in pillar:
     # password: <long random string>
 
+  # Optional: other machines whose backups this host may restore, see
+  # "Restore from another machine" in README.md. Put this only into the
+  # pillar of the host that restores.
+  # restore:
+  #   sources:
+  #     web-01:                  # minion id of the source
+  #       password: <repository password of web-01>
+
 ---
 ########################################################################
 # pillar/restic/server.sls  (backup server only)

@@ -22,7 +22,7 @@ instead of duplicating what they already manage.
 | `restic.install` | – | download, verify and install the binary (included by the above) |
 | `restic.user` | – | requires the users formula, or creates the account when `restic:user:manage: true` |
 | `restic.report` | clients | show the latest snapshots: `salt '*' state.apply restic.report` |
-| `restic.restore` | clients, on demand | restore a snapshot as root, see [Restore](#restore) |
+| `restic.restore` | clients, on demand | restore a snapshot of this or [another machine](#restore-from-another-machine) as root, see [Restore](#restore) |
 | `restic.monitoring` | clients (optional) | register a Better Stack heartbeat once per minion |
 
 ## Rollout
@@ -115,6 +115,8 @@ salt rpi-01 state.apply restic.restore pillar='{"restic": {"restore": {
 
 | Key | Default | Meaning |
 |---|---|---|
+| `from` | this host | minion id of the machine whose backup is restored, see [below](#restore-from-another-machine) |
+| `sources` | `{}` | passwords of those machines; belongs in pillar, not on the command line |
 | `snapshot` | `latest` | snapshot ID, `latest`, or `<snapshot>:<subfolder>` to restore only that folder |
 | `target` | (required) | staging directory (files land at `<target>/<full path>`), or `/` to restore in place |
 | `include` / `exclude` | `[]` | restic `--include` / `--exclude` patterns; empty = whole snapshot |
@@ -135,7 +137,46 @@ salt rpi-01 state.apply restic.restore pillar='{"restic": {"restore": {
 - The state includes `restic.client`, so on a fresh host it sets up the
   client before restoring.
 
-**Restore after losing a machine.** With the password in pillar
+### Restore from another machine
+
+Every machine encrypts its repository with its own password, so a host can
+only read its own backups. To restore the backup of `rpi-01` on `rpi-02`, give
+`rpi-02` that password in its pillar file (`pillar/restic/rpi-02.sls`):
+
+```yaml
+restic:
+  restore:
+    sources:
+      rpi-01:
+        password: {{ salt['onepassword.read']('op://infra/restic-backup-passwords/rpi-01') | yaml_dquote }}
+```
+
+Then name the source with `from`; it selects both the repository and the
+password. Run it on the host that receives the files:
+
+```sh
+# snapshots of rpi-01
+salt rpi-02 state.apply restic.report pillar='{"restic": {"restore": {"from": "rpi-01"}}}'
+
+# restore one of them into a staging directory
+salt rpi-02 state.apply restic.restore pillar='{"restic": {"restore": {
+  "from": "rpi-01", "target": "/var/tmp/restore-rpi-01", "dry_run": true}}}'
+```
+
+- Without a password for `from` the state fails before anything runs.
+- `sources` lets the host read all backups of the listed machines. That is why
+  it is set per host and not for every minion. Remove it after a one-off
+  restore.
+- The password goes to restic through stdin. It is not written to disk and
+  does not show up in the command or the job return.
+- `sources:<id>:repository` overrides the default repository URL
+  `sftp:<alias>:<repo_base>/<id>`.
+- With `"target": "/"` the other machine's files overwrite this host's. Limit
+  that with `include`.
+
+### Restore after losing a machine
+
+With the password in pillar
 (`restic:client:password`, here from 1Password), a host rebuilt under the
 same minion id gets the same password and repository on its first highstate.
 Then run `restic.restore` with `"target": "/"`. Pick the snapshot ID from

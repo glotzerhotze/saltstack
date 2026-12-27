@@ -1,5 +1,5 @@
-# acme_sh on rpi-02: the certificates for grafana, 1Password Connect and
-# NetBox (off while NetBox is disabled). Account and Gandi DNS settings are the same as in
+# acme_sh on rpi-02: the certificates for Pi-hole, grafana, 1Password Connect
+# and NetBox (off while NetBox is disabled). Account and Gandi DNS settings are the same as in
 # server-01.sls; see acme_sh/defaults.yaml for all defaults.
 acme_sh:
   email: tilo@klessen.cloud
@@ -19,6 +19,24 @@ acme_sh:
       GANDI_LIVEDNS_TOKEN: {{ salt['onepassword.read']('op://infra/gandi/token') | yaml_squote }}
 
   certificates:
+
+    # Pi-hole web UI (FTL's own web server). FTL wants key and certificate
+    # in one PEM file (webserver.tls.cert, /etc/pihole/tls.pem in the
+    # pihole-etc volume), so reload_cmd builds it from acme.sh's copies and
+    # no separate files are installed. FTL reads it only at start.
+    ph-02.mgmt.gz.klessen.cloud:
+      files:
+        key: null
+        cert: null
+        ca: null
+        fullchain: null
+      reload_cmd: |
+        pem=/var/lib/containers/storage/volumes/pihole-etc/_data/tls.pem
+        umask 077
+        cat "$CERT_FULLCHAIN_PATH" "$CERT_KEY_PATH" > "$pem.tmp"
+        chown 1000:1000 "$pem.tmp"
+        mv -f "$pem.tmp" "$pem"
+        systemctl try-restart pihole.service
 
     # grafana web UI, served by haproxy in the grafana pod, which loads the
     # key from <crt>.key next to the certificate

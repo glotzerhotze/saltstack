@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 # vim: ft=yaml
 #
-# Quadlets on rpi-02: Unbound, netboot.xyz, Grafana, 1Password Connect and
-# the Ansible control node on the shared macvlan network. Pi-hole and NetBox
-# are defined but disabled.
+# Quadlets on rpi-02: Pi-hole, Unbound, netboot.xyz, Grafana, 1Password
+# Connect and the Ansible control node on the shared macvlan network. NetBox
+# is defined but disabled.
 # Schema: salt/quadlets/README.md
 # Addresses: pillar/ipam.yaml
 {%- from 'ipam.jinja' import ip, mac %}
@@ -14,7 +14,7 @@
     raise a version here to upgrade. podman auto-update
     (container_defaults: auto_update: registry) only looks for a newer image
     under the same tag, so it only picks up rebuilds of the pinned version. #}
-{#- pihole is disabled below; same version as on rpi-01 #}
+{#- same version as on rpi-01 #}
 {#- renovate: depName=docker.io/pihole/pihole #}
 {%- set pihole_version = '2026.11.0' %}
 {#- renovate: depName=docker.io/klutchell/unbound #}
@@ -71,15 +71,12 @@ quadlets:
   apps:
     # -> /etc/containers/systemd/pihole/{pihole.container,pihole-*.volume}
     #    pihole.service, container "pihole"
-    # pihole is disabled. It sits in a Jinja comment instead of YAML "#"
-    # comments because Jinja runs the 1Password read and the ipam lookups
-    # inside YAML comments too. To enable it, delete the two Jinja comment
-    # marker lines around it.
-    {#- pihole disabled
+    #    pihole-02, moved here from rpi-03 with its name, addresses and data
     pihole:
       description: Pi-hole DNS
-      hostname: pihole-03
+      hostname: pihole-02
       ip: {{ ip('hosts:rpi-02:apps:pihole:ipv4') }}
+      ip6: {{ ip('hosts:rpi-02:apps:pihole:ipv6') }}
       mac: "{{ mac('hosts:rpi-02:apps:pihole:mac') }}"
       # podman volumes pihole-etc / pihole-dnsmasq / pihole-logs
       volumes:
@@ -100,6 +97,11 @@ quadlets:
           image: docker.io/pihole/pihole:{{ pihole_version }}
           environment:
             TZ: Europe/Berlin
+            # name on the Let's Encrypt certificate in /etc/pihole/tls.pem
+            # (acme_sh/rpi-02.sls); validity 0 keeps FTL from replacing it
+            # with a self-signed one
+            FTLCONF_webserver_domain: ph-02.mgmt.gz.klessen.cloud
+            FTLCONF_webserver_tls_validity: '0'
           volumes:
             - volume: etc
               target: /etc/pihole
@@ -121,7 +123,6 @@ quadlets:
               - 53:53/udp
               - 80:80/tcp
               - 443:443/tcp
-    #}
 
     # -> /etc/containers/systemd/ansible-controller/{ansible-controller.container,
     #      ansible-controller-{repo,ssh}.volume}
@@ -473,7 +474,9 @@ quadlets:
     #    127.0.0.1, and haproxy reaches NetBox on 127.0.0.1:8080. Only haproxy
     #    (80/443) listens on the pod's address. Built from netbox-docker's
     #    docker-compose.yml, see netbox_version at the top of this file.
-    # netbox is disabled, in a Jinja comment for the same reason as pihole.
+    # netbox is disabled. It sits in a Jinja comment instead of YAML "#"
+    # comments because Jinja runs the 1Password reads and the ipam lookups
+    # inside YAML comments too.
     # Its certificate (pillar/acme_sh/rpi-02.sls) and haproxy.cfg
     # (pillar/write_environment/rpi-02.sls) are switched off as well. To
     # enable it:
