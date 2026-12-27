@@ -16,7 +16,7 @@
     under the same tag, so it only picks up rebuilds of the pinned version. #}
 {#- same version as on rpi-01 #}
 {#- renovate: depName=docker.io/pihole/pihole #}
-{%- set pihole_version = '2026.11.0' %}
+{%- set pihole_version = '2026.12.0' %}
 {#- renovate: depName=docker.io/klutchell/unbound #}
 {%- set unbound_version = 'v1.26.3' %}
 {#- renovate: depName=ghcr.io/netbootxyz/netbootxyz #}
