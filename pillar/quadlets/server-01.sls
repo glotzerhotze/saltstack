@@ -21,7 +21,7 @@
     start command below is copied from the image (check it when raising
     paperless_tika_version) #}
 {#- renovate: depName=ghcr.io/paperless-ngx/paperless-ngx #}
-{%- set paperless_version = '3.5.1' %}
+{%- set paperless_version = '3.6.3' %}
 {#- renovate: depName=docker.io/library/redis #}
 {%- set paperless_redis_version = '8.12.2' %}
 {#- Stay on 8.x (renovate.json only allows <9) #}
