@@ -55,7 +55,7 @@
       ]
     },
     {
-      "description": "A new PostgreSQL major version needs a dump and restore of the Immich database.",
+      "description": "A new PostgreSQL major version needs one start with the -upgrade variant of the Immich postgres image first, so raise it by hand: https://immich.app/blog/v4-migration",
       "matchPackageNames": ["ghcr.io/immich-app/postgres"],
       "matchUpdateTypes": ["major"],
       "enabled": false

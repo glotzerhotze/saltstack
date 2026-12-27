@@ -53,11 +53,11 @@
     https://github.com/immich-app/immich/releases/download/<version>/docker-compose.yml #}
 {#- renovate: depName=docker.io/valkey/valkey #}
 {%- set immich_valkey_version = '9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7' %}
-{#- Still PostgreSQL 14, which Immich v4 supports; upstream's compose file
-    has 19. Moving there needs one start with the "-upgrade" image first:
-    https://immich.app/blog/v4-migration #}
+{#- A new PostgreSQL major needs one start with the "-upgrade" variant of the
+    new image first, which converts the data; the regular image refuses to
+    start on older data: https://immich.app/blog/v4-migration #}
 {#- renovate: depName=ghcr.io/immich-app/postgres #}
-{%- set immich_postgres_version = '14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23' %}
+{%- set immich_postgres_version = '19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3' %}
 {#- Navidrome migrates its database at start; read the release notes before
     raising it: https://github.com/navidrome/navidrome/releases #}
 {#- renovate: depName=docker.io/navidrome/navidrome #}
