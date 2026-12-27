@@ -20,7 +20,7 @@
 {%- set unbound_version = 'v1.26.3' %}
 {#- TLS proxy in the salt-master pod #}
 {#- renovate: depName=docker.io/library/haproxy #}
-{%- set haproxy_version = '3.5.0-alpine' %}
+{%- set haproxy_version = '3.5.1-alpine' %}
 ---
 quadlets:
   network:
