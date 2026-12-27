@@ -42,7 +42,7 @@
 {%- set influxdb_version = '2.10.3' %}
 {#- TLS proxy in the paperless-ngx, influxdb and immich pods #}
 {#- renovate: depName=docker.io/library/haproxy #}
-{%- set haproxy_version = '3.5.0' %}
+{%- set haproxy_version = '3.5.1' %}
 {#- Immich release for server and machine-learning, which must match. Read
     the release notes before raising it: https://github.com/immich-app/immich/releases #}
 {#- renovate: depName=ghcr.io/immich-app/immich-server #}

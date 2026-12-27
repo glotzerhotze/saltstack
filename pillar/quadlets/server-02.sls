@@ -45,7 +45,7 @@
 {%- set musicbrainz_valkey_version = '9.2.2-alpine' %}
 {#- haproxy serves the web server on port 80 #}
 {#- renovate: depName=docker.io/library/haproxy #}
-{%- set haproxy_version = '3.5.0' %}
+{%- set haproxy_version = '3.5.1' %}
 {#- The indexer image is built on the host (musicbrainz-indexer-build.service
     below). Its tag names everything it is built from, so raising one of
     those versions builds a new image. #}
