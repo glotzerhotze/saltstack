@@ -61,7 +61,7 @@
 {#- Navidrome migrates its database at start; read the release notes before
     raising it: https://github.com/navidrome/navidrome/releases #}
 {#- renovate: depName=docker.io/navidrome/navidrome #}
-{%- set navidrome_version = '0.65.0' %}
+{%- set navidrome_version = '0.66.0' %}
 ---
 quadlets:
   network:
