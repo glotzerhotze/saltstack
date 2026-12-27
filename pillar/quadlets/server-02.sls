@@ -33,10 +33,10 @@
 {#- When mb-solr moves to Solr 10, rename SOLR_HOST to SOLR_HOST_ADVERTISE in
     the search container below #}
 {#- renovate: depName=docker.io/metabrainz/mb-solr #}
-{%- set musicbrainz_solr_version = '4.1.0' %}
+{%- set musicbrainz_solr_version = '4.1.1' %}
 {#- Base image of the indexer, which is built on the host #}
 {#- renovate: depName=docker.io/metabrainz/python #}
-{%- set musicbrainz_python_version = '3.13-20261106' %}
+{%- set musicbrainz_python_version = '3.14-20261106' %}
 {#- sir is a git tag of github.com/metabrainz/sir, not an image, so Renovate
     can't see it: raise it by hand with the images above #}
 {%- set musicbrainz_sir_release = '5.0.0-rc.3' %}
